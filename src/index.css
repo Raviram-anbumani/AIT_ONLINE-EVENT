@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-canvas: #F6F7FC;
+  --color-canvas-alt: #F0F1FA;
+  --color-surface: #FFFFFF;
+  --color-primary: #7357E8;
+  --color-primary-dark: #5741C8;
+  --color-lavender: #EEE9FF;
+  --color-sky: #54A9F5;
+  --color-mint: #45CDA0;
+  --color-mint-soft: #E5F8F0;
+  --color-yellow: #FFD166;
+  --color-yellow-soft: #FFF5D9;
+  --color-coral: #FF8B86;
+  --color-ink: #252640;
+  --color-ink-muted: #777B98;
+  --color-border-subtle: #E9E9F2;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #F6F7FC;
+    color: #252640;
+    overflow-x: hidden;
+  }
+
+  #root {
+    min-height: 100vh;
+    width: 100%;
+  }
+}
+
+.card-surface {
+  background-color: #FFFFFF;
+  border: 1px solid #E9E9F2;
+  box-shadow: 0 6px 24px -8px rgba(37, 38, 64, 0.06), 0 2px 6px -2px rgba(115, 87, 232, 0.04);
+}
+
+.hero-gradient {
+  background: linear-gradient(135deg, #EEE9FF 0%, #E2DAFF 48%, #DCEBFF 100%);
+}
+
+.btn-primary-gradient {
+  background: linear-gradient(135deg, #7357E8 0%, #5741C8 100%);
+}
+
+.progress-gradient {
+  background: linear-gradient(90deg, #7357E8 0%, #54A9F5 55%, #45CDA0 100%);
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F0F1FA;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D4D6EA;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #7357E8;
+}
+
+@keyframes pulseFlame {
+  0%, 100% {
+    transform: scale(1) rotate(-2deg);
+  }
+  50% {
+    transform: scale(1.08) rotate(3deg);
+  }
+}
+
+.animate-flame {
+  animation: pulseFlame 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-flame {
+    animation: none;
+  }
+}

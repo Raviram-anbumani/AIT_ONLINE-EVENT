@@ -1,0 +1,517 @@
+import {
+  AlertCircle,
+  Calculator,
+  CheckCircle2,
+  Lock,
+  Plus,
+  RotateCcw,
+  Save,
+  Trash2,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import { hasPermission, PERMISSIONS } from '../../utils/permissions';
+import {
+  calculateStreakMilestonesBreakdown,
+  calculateTimeBonus,
+  DEFAULT_SCORING_CONFIG,
+  getDifficultyPoints,
+  validateTimeBonusIntervals,
+} from '../../utils/scoring';
+import { useAdminAuth } from '../auth/AdminAuthContext';
+import { useAdminData } from '../context/AdminDataContext';
+
+export default function ScoringConfiguration() {
+  const { adminUser } = useAdminAuth();
+  const { scoringConfig, settings, updateScoring } = useAdminData();
+
+  const canEdit = hasPermission(adminUser, PERMISSIONS.EDIT_SCORING_CONFIG, settings);
+
+  const [easyPoints, setEasyPoints] = useState(scoringConfig.easyPoints);
+  const [mediumPoints, setMediumPoints] = useState(scoringConfig.mediumPoints);
+  const [hardPoints, setHardPoints] = useState(scoringConfig.hardPoints);
+  const [loginPoints, setLoginPoints] = useState(scoringConfig.loginPoints);
+  const [milestones, setMilestones] = useState(scoringConfig.streakMilestones);
+  const [intervals, setIntervals] = useState(scoringConfig.timeBonusIntervals);
+
+  const [applyMode, setApplyMode] = useState('future');
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // Scoring Preview Simulator state
+  const [previewDiff, setPreviewDiff] = useState('Medium');
+  const [previewLogin, setPreviewLogin] = useState(true);
+  const [previewStreak, setPreviewStreak] = useState(7);
+  const [previewTime, setPreviewTime] = useState('08:30');
+
+  const intervalValidation = useMemo(
+    () => validateTimeBonusIntervals(intervals),
+    [intervals]
+  );
+
+  const draftConfig = useMemo(
+    () => ({
+      ...scoringConfig,
+      easyPoints: Number(easyPoints),
+      mediumPoints: Number(mediumPoints),
+      hardPoints: Number(hardPoints),
+      loginPoints: Number(loginPoints),
+      difficultyPoints: {
+        Easy: Number(easyPoints),
+        Medium: Number(mediumPoints),
+        Hard: Number(hardPoints),
+      },
+      streakMilestones: milestones.map((m) => ({ ...m, bonus: Number(m.bonus) })),
+      timeBonusIntervals: intervals.map((i) => ({ ...i, bonus: Number(i.bonus) })),
+    }),
+    [scoringConfig, easyPoints, mediumPoints, hardPoints, loginPoints, milestones, intervals]
+  );
+
+  const previewResult = useMemo(() => {
+    const diffPts = getDifficultyPoints(previewDiff, draftConfig);
+    const loginPts = previewLogin ? Number(loginPoints) || 0 : 0;
+    const sampleIso = `2026-12-12T${previewTime}:00+05:30`;
+    const timePts = calculateTimeBonus(sampleIso, 12, draftConfig);
+
+    // Compute milestone unlocked if reaching previewStreak
+    const prevStreak = Math.max(0, Number(previewStreak) - 1);
+    const beforeM = calculateStreakMilestonesBreakdown(prevStreak, draftConfig);
+    const afterM = calculateStreakMilestonesBreakdown(Number(previewStreak), draftConfig);
+    const streakDelta = Math.max(0, afterM.totalStreakBonus - beforeM.totalStreakBonus);
+
+    return {
+      diffPts,
+      loginPts,
+      timePts,
+      streakDelta,
+      total: diffPts + loginPts + timePts + streakDelta,
+    };
+  }, [previewDiff, previewLogin, previewStreak, previewTime, loginPoints, draftConfig]);
+
+  const handleAddInterval = () => {
+    setIntervals((prev) => [
+      ...prev,
+      {
+        id: `slot-${Date.now()}`,
+        startTime: '11:00',
+        endTime: '11:59',
+        label: 'Custom Slot',
+        bonus: 10,
+      },
+    ]);
+  };
+
+  const handleUpdateInterval = (id, field, value) => {
+    setIntervals((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
+    );
+  };
+
+  const handleRemoveInterval = (id) => {
+    setIntervals((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleResetDefaults = () => {
+    setEasyPoints(DEFAULT_SCORING_CONFIG.easyPoints);
+    setMediumPoints(DEFAULT_SCORING_CONFIG.mediumPoints);
+    setHardPoints(DEFAULT_SCORING_CONFIG.hardPoints);
+    setLoginPoints(DEFAULT_SCORING_CONFIG.loginPoints);
+    setMilestones(DEFAULT_SCORING_CONFIG.streakMilestones);
+    setIntervals(DEFAULT_SCORING_CONFIG.timeBonusIntervals);
+  };
+
+  const handleSaveConfirmed = async () => {
+    const res = await updateScoring(draftConfig, applyMode);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    setConfirmOpen(false);
+    toast.success('Scoring rules saved and logged to Audit Trail.');
+  };
+
+  const changedSummary = [];
+  if (Number(easyPoints) !== scoringConfig.easyPoints) {
+    changedSummary.push(`Easy: ${scoringConfig.easyPoints} → ${easyPoints}`);
+  }
+  if (Number(mediumPoints) !== scoringConfig.mediumPoints) {
+    changedSummary.push(`Medium: ${scoringConfig.mediumPoints} → ${mediumPoints}`);
+  }
+  if (Number(hardPoints) !== scoringConfig.hardPoints) {
+    changedSummary.push(`Hard: ${scoringConfig.hardPoints} → ${hardPoints}`);
+  }
+  if (Number(loginPoints) !== scoringConfig.loginPoints) {
+    changedSummary.push(`Daily Login: ${scoringConfig.loginPoints} → ${loginPoints}`);
+  }
+
+  return (
+    <div className="space-y-6">
+      {!canEdit && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-[#FDE29B] bg-[#FFF5D9] px-5 py-3.5 text-xs font-bold text-[#A26E00]">
+          <Lock className="h-4 w-4 shrink-0" />
+          <span>
+            Read-Only View: Only Super Admins can modify competition scoring configuration.
+          </span>
+        </div>
+      )}
+
+      {/* A, B, C: Difficulty, Login, Streaks */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <section className="card-surface rounded-3xl p-6 lg:col-span-6 space-y-5">
+          <div>
+            <h2 className="text-base font-extrabold text-[#252640]">
+              Difficulty &amp; Daily Login Points
+            </h2>
+            <p className="text-xs text-[#777B98]">
+              Configurable base points awarded upon acceptance + single daily login reward
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="mb-1 block font-bold text-[#1E8E68]">Easy Points</label>
+              <input
+                type="number"
+                min={0}
+                disabled={!canEdit}
+                value={easyPoints}
+                onChange={(e) => setEasyPoints(e.target.value)}
+                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 font-extrabold outline-none focus:border-[#7357E8] disabled:opacity-60"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-bold text-[#A26E00]">Medium Points</label>
+              <input
+                type="number"
+                min={0}
+                disabled={!canEdit}
+                value={mediumPoints}
+                onChange={(e) => setMediumPoints(e.target.value)}
+                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 font-extrabold outline-none focus:border-[#7357E8] disabled:opacity-60"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-bold text-[#C8433E]">Hard Points</label>
+              <input
+                type="number"
+                min={0}
+                disabled={!canEdit}
+                value={hardPoints}
+                onChange={(e) => setHardPoints(e.target.value)}
+                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 font-extrabold outline-none focus:border-[#7357E8] disabled:opacity-60"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-bold text-[#2F84D6]">
+                Daily Login Points (1x/day)
+              </label>
+              <input
+                type="number"
+                min={0}
+                disabled={!canEdit}
+                value={loginPoints}
+                onChange={(e) => setLoginPoints(e.target.value)}
+                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 font-extrabold outline-none focus:border-[#7357E8] disabled:opacity-60"
+              />
+            </div>
+          </div>
+
+          <div className="border-t border-[#E9E9F2] pt-4">
+            <h3 className="text-sm font-extrabold text-[#252640]">
+              Streak Milestone Bonuses (Awarded Once Each)
+            </h3>
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 text-xs">
+              {milestones.map((m, idx) => (
+                <div key={m.days} className="rounded-2xl bg-[#F6F7FC] p-3">
+                  <p className="text-[11px] font-bold text-[#777B98]">{m.days} Days</p>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={!canEdit}
+                    value={m.bonus}
+                    onChange={(e) =>
+                      setMilestones((prev) =>
+                        prev.map((row, i) =>
+                          i === idx ? { ...row, bonus: Number(e.target.value) } : row
+                        )
+                      )
+                    }
+                    className="mt-1 w-full rounded-lg border border-[#E9E9F2] bg-white px-2 py-1 font-extrabold text-[#5741C8] outline-none disabled:opacity-60"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* E. Live Scoring Preview Calculator */}
+        <section className="card-surface rounded-3xl p-6 lg:col-span-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <Calculator className="h-5 w-5 text-[#7357E8]" />
+            <div>
+              <h2 className="text-base font-extrabold text-[#252640]">Live Scoring Preview</h2>
+              <p className="text-xs text-[#777B98]">
+                Uses the exact centralized scoring engine with current rules
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="mb-1 block font-bold text-[#252640]">Difficulty</label>
+              <select
+                value={previewDiff}
+                onChange={(e) => setPreviewDiff(e.target.value)}
+                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 font-bold outline-none"
+              >
+                <option value="Easy">Easy</option>
+                <option value="Medium">Medium</option>
+                <option value="Hard">Hard</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block font-bold text-[#252640]">
+                Submission Time (IST)
+              </label>
+              <input
+                type="time"
+                value={previewTime}
+                onChange={(e) => setPreviewTime(e.target.value)}
+                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 font-bold outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-bold text-[#252640]">Streak Day Reached</label>
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={previewStreak}
+                onChange={(e) => setPreviewStreak(Number(e.target.value))}
+                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 font-bold outline-none"
+              />
+            </div>
+            <div className="flex items-end pb-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-[#252640]">
+                <input
+                  type="checkbox"
+                  checked={previewLogin}
+                  onChange={(e) => setPreviewLogin(e.target.checked)}
+                  className="h-4 w-4 accent-[#7357E8]"
+                />
+                Include Daily Login
+              </label>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#D6CBFF] bg-[#EEE9FF]/55 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#525573]">
+              <span>Difficulty: +{previewResult.diffPts}</span>
+              <span>Login: +{previewResult.loginPts}</span>
+              <span>Time Bonus: +{previewResult.timePts}</span>
+              <span>Streak Milestone: +{previewResult.streakDelta}</span>
+            </div>
+            <div className="mt-3 flex items-center justify-between border-t border-[#D6CBFF] pt-3">
+              <span className="font-extrabold text-[#5741C8]">Calculated Total</span>
+              <span className="text-2xl font-extrabold text-[#5741C8]">
+                {previewResult.total} pts
+              </span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* D. Configurable Time Bonus Interval Schedule */}
+      <section className="card-surface rounded-3xl p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E9E9F2] pb-4">
+          <div>
+            <h2 className="text-base font-extrabold text-[#252640]">
+              Configurable Time-Bonus Schedule (Demo Config)
+            </h2>
+            <p className="text-xs text-[#777B98]">
+              Define non-overlapping IST time intervals across the 24-hour competition day (12:00 AM – 11:59:59 PM IST)
+            </p>
+          </div>
+          {canEdit && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleResetDefaults}
+                className="inline-flex items-center gap-1 rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-1.5 text-xs font-bold text-[#252640]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Reset Defaults
+              </button>
+              <button
+                type="button"
+                onClick={handleAddInterval}
+                className="inline-flex items-center gap-1 rounded-xl bg-[#EEE9FF] px-3 py-1.5 text-xs font-bold text-[#5741C8]"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Interval
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!intervalValidation.ok && (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#FFC7C4] bg-[#FFEBE9] px-4 py-3 text-xs font-bold text-[#C8433E]">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{intervalValidation.error}</span>
+          </div>
+        )}
+
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-[#E9E9F2] bg-[#F6F7FC] text-[11px] font-extrabold uppercase text-[#777B98]">
+                <th className="px-3 py-2.5">Label</th>
+                <th className="px-3 py-2.5">Start Time (IST)</th>
+                <th className="px-3 py-2.5">End Time (IST)</th>
+                <th className="px-3 py-2.5">Bonus Points</th>
+                {canEdit && <th className="px-3 py-2.5 text-right">Remove</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E9E9F2]">
+              {intervals.map((slot) => (
+                <tr key={slot.id}>
+                  <td className="px-3 py-2">
+                    <input
+                      type="text"
+                      disabled={!canEdit}
+                      value={slot.label}
+                      onChange={(e) => handleUpdateInterval(slot.id, 'label', e.target.value)}
+                      className="w-full rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-semibold outline-none disabled:opacity-60"
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    <input
+                      type="time"
+                      disabled={!canEdit}
+                      value={slot.startTime}
+                      onChange={(e) => handleUpdateInterval(slot.id, 'startTime', e.target.value)}
+                      className="rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-bold outline-none disabled:opacity-60"
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    <input
+                      type="time"
+                      disabled={!canEdit}
+                      value={slot.endTime}
+                      onChange={(e) => handleUpdateInterval(slot.id, 'endTime', e.target.value)}
+                      className="rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-bold outline-none disabled:opacity-60"
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={!canEdit}
+                      value={slot.bonus}
+                      onChange={(e) => handleUpdateInterval(slot.id, 'bonus', Number(e.target.value))}
+                      className="w-24 rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-extrabold text-[#5741C8] outline-none disabled:opacity-60"
+                    />
+                  </td>
+                  {canEdit && (
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveInterval(slot.id)}
+                        className="rounded-lg p-1.5 text-[#C8433E] hover:bg-[#FFEBE9]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {canEdit && (
+          <div className="mt-5 flex justify-end border-t border-[#E9E9F2] pt-4">
+            <button
+              type="button"
+              disabled={!intervalValidation.ok}
+              onClick={() => setConfirmOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl btn-primary-gradient px-5 py-2.5 text-xs font-bold text-white shadow-sm disabled:opacity-45"
+            >
+              <Save className="h-4 w-4" />
+              Save Scoring Rules
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* F. Configuration Change Confirmation */}
+      {confirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#252640]/40 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-[#E9E9F2] bg-white p-6 shadow-2xl text-xs">
+            <h3 className="text-lg font-extrabold text-[#252640]">
+              Confirm Scoring Configuration Changes
+            </h3>
+            <p className="mt-1 text-[#777B98]">
+              Changes will be recorded in Audit Logs. Choose how to apply these rules:
+            </p>
+
+            {changedSummary.length > 0 && (
+              <ul className="mt-3 space-y-1 rounded-2xl bg-[#F6F7FC] p-3 font-bold text-[#5741C8]">
+                {changedSummary.map((line) => (
+                  <li key={line}>• {line}</li>
+                ))}
+              </ul>
+            )}
+
+            <div className="mt-4 space-y-2">
+              <label className="flex items-start gap-2 rounded-xl border border-[#E9E9F2] p-3 cursor-pointer">
+                <input
+                  type="radio"
+                  name="applyMode"
+                  checked={applyMode === 'future'}
+                  onChange={() => setApplyMode('future')}
+                  className="mt-0.5 accent-[#7357E8]"
+                />
+                <div>
+                  <p className="font-extrabold text-[#252640]">Apply to Future Awards Only</p>
+                  <p className="text-[11px] text-[#777B98]">
+                    Preserves historical awarded point totals cleanly.
+                  </p>
+                </div>
+              </label>
+              <label className="flex items-start gap-2 rounded-xl border border-[#E9E9F2] p-3 cursor-pointer">
+                <input
+                  type="radio"
+                  name="applyMode"
+                  checked={applyMode === 'recalculate'}
+                  onChange={() => setApplyMode('recalculate')}
+                  className="mt-0.5 accent-[#7357E8]"
+                />
+                <div>
+                  <p className="font-extrabold text-[#252640]">Recalculate Active Standings</p>
+                  <p className="text-[11px] text-[#777B98]">
+                    Re-evaluates student scores immediately using the new rules.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(false)}
+                className="rounded-xl border border-[#E9E9F2] px-4 py-2 font-bold text-[#525573]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveConfirmed}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#45CDA0] px-4 py-2 font-extrabold text-white"
+              >
+                <CheckCircle2 className="h-4 w-4" /> Confirm &amp; Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
