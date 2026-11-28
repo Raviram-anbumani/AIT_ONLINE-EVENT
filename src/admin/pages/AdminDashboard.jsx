@@ -19,8 +19,10 @@ import { useAdminData } from '../context/AdminDataContext';
 
 export default function AdminDashboard() {
   const {
+    now,
     currentCompDay,
     windowState,
+    isTimeSimulated,
     dailyWindowRemaining,
     competitionRemaining,
     settings,
@@ -28,14 +30,18 @@ export default function AdminDashboard() {
     submissions,
     students,
     auditLogs,
+    dashboardSummary,
+    setBackendDevClock,
   } = useAdminData();
   const navigate = useNavigate();
 
   const kpis = useMemo(() => {
     const activeStudents = students.filter((s) => s.accountStatus !== 'suspended');
-    const publishedProblems = schedule.filter(
-      (p) => p.assigned && (p.status === 'published' || p.status === 'completed' || p.status === 'missed')
-    ).length;
+    const publishedProblems =
+      dashboardSummary?.published_challenges ??
+      schedule.filter(
+        (p) => p.assigned && (p.status === 'published' || p.status === 'completed' || p.status === 'missed')
+      ).length;
     const totalProblemsSolved = students.reduce((sum, s) => sum + s.solvedCount, 0);
     const pendingSubmissions = submissions.filter(
       (s) => s.status === SUBMISSION_STATUS.PENDING
@@ -48,8 +54,8 @@ export default function AdminDashboard() {
       {
         label: 'Total Registered Students',
         value: students.length,
-        desc: 'Verified campus participants',
-        trend: '+4 this week',
+        desc: 'Verified SVCE participants',
+        trend: `${activeStudents.length} active`,
         icon: Users,
         bg: 'bg-[#EEE9FF]/75 border-[#DCD3FF]',
         iconColor: 'text-[#7357E8]',
@@ -100,7 +106,7 @@ export default function AdminDashboard() {
         iconColor: 'text-[#1E8E68]',
       },
     ];
-  }, [students, schedule, submissions, currentCompDay]);
+  }, [students, schedule, submissions, currentCompDay, dashboardSummary]);
 
   const todaySlot = schedule.find((d) => d.day === Math.min(Math.max(currentCompDay, 1), 30));
 
@@ -137,6 +143,25 @@ export default function AdminDashboard() {
 
   return (
     <div className="space-y-6">
+      {isTimeSimulated && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FDE29B] bg-[#FFF5D9] px-5 py-3 text-xs text-[#A26E00]">
+          <div className="flex items-center gap-2">
+            <Clock className="h-4 w-4 shrink-0" />
+            <span className="font-bold">
+              Dev Clock Simulation Active: {formatISTTimeString(now.toISOString())} (Day{' '}
+              {currentCompDay} of 30)
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBackendDevClock(null)}
+            className="rounded-xl bg-white px-3 py-1.5 font-extrabold text-[#A26E00] shadow-2xs transition hover:bg-[#FFFDF5]"
+          >
+            Reset to Real Server Clock
+          </button>
+        </div>
+      )}
+
       {/* KPI Grid */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {kpis.map((kpi) => {

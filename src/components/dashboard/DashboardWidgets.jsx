@@ -172,29 +172,35 @@ export function RecentActivityCard() {
       </div>
 
       <div className="mt-5 space-y-4">
-        {recentFive.map((act, index) => {
-          const style = ACTIVITY_STYLE[act.type] || ACTIVITY_STYLE.quest;
-          const Icon = style.icon;
-          return (
-            <div key={act.id} className="relative flex items-start gap-3">
-              {index < recentFive.length - 1 && (
-                <span className="absolute top-9 left-4.5 h-6 w-px bg-[#E9E9F2]" />
-              )}
-              <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${style.bg} ${style.color}`}
-              >
-                <Icon className="h-4 w-4" />
+        {recentFive.length === 0 ? (
+          <div className="rounded-2xl border border-[#E9E9F2] bg-[#F6F7FC] px-4 py-5 text-center text-xs font-medium text-[#777B98]">
+            No activity recorded yet. Log in or submit today&apos;s challenge to get started.
+          </div>
+        ) : (
+          recentFive.map((act, index) => {
+            const style = ACTIVITY_STYLE[act.type] || ACTIVITY_STYLE.quest;
+            const Icon = style.icon;
+            return (
+              <div key={act.id} className="relative flex items-start gap-3">
+                {index < recentFive.length - 1 && (
+                  <span className="absolute top-9 left-4.5 h-6 w-px bg-[#E9E9F2]" />
+                )}
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${style.bg} ${style.color}`}
+                >
+                  <Icon className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-[#252640]">{act.title}</p>
+                  <p className="mt-0.5 truncate text-[11px] text-[#777B98]">{act.detail}</p>
+                </div>
+                <span className="shrink-0 text-[10px] font-semibold text-[#777B98]">
+                  {formatISTTimeString(act.timestamp)}
+                </span>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-[#252640]">{act.title}</p>
-                <p className="mt-0.5 truncate text-[11px] text-[#777B98]">{act.detail}</p>
-              </div>
-              <span className="shrink-0 text-[10px] font-semibold text-[#777B98]">
-                {formatISTTimeString(act.timestamp)}
-              </span>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
     </section>
   );
@@ -261,7 +267,15 @@ export function LeaderboardPreviewCard() {
         </Link>
       </div>
 
-      <div className="mt-4 space-y-1.5">{topFive.map(renderRow)}</div>
+      <div className="mt-4 space-y-1.5">
+        {topFive.length === 0 ? (
+          <div className="rounded-2xl border border-[#E9E9F2] bg-[#F6F7FC] px-4 py-5 text-center text-xs font-medium text-[#777B98]">
+            No leaderboard standings yet.
+          </div>
+        ) : (
+          topFive.map(renderRow)
+        )}
+      </div>
 
       {!isCurrentInTopFive && currentStudent && (
         <div className="mt-3 border-t border-dashed border-[#E9E9F2] pt-3">

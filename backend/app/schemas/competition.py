@@ -72,6 +72,7 @@ class StudentCompetitionInfoData(BaseModel):
     submission_deadline_policy: str
     is_submission_window_open: bool
     server_time_ist: datetime
+    is_time_simulated: bool = False
     competition_rules: list[str]
 
 

@@ -20,6 +20,7 @@ export function SubmissionForm({ problem }) {
     existing?.leetcodeUsername || user?.leetcodeUsername || ''
   );
   const [submissionUrl, setSubmissionUrl] = useState(existing?.submissionUrl || '');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   if (!eligibility.allowed) {
@@ -48,12 +49,20 @@ export function SubmissionForm({ problem }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
+    const trimmedUser = leetcodeUsername.trim();
+    if (trimmedUser.length < 2 || /\s/.test(trimmedUser)) {
+      setError('Please enter a valid LeetCode username without spaces.');
+      return;
+    }
+    setSubmitting(true);
     const result = await submitSolution({
       day: problem.day,
-      leetcodeUsername,
+      leetcodeUsername: trimmedUser,
       submissionUrl,
     });
+    setSubmitting(false);
     if (!result.ok && result.error) {
       setError(result.error);
     }
@@ -82,7 +91,7 @@ export function SubmissionForm({ problem }) {
             type="text"
             value={leetcodeUsername}
             onChange={(e) => setLeetcodeUsername(e.target.value)}
-            placeholder="raviram"
+            placeholder="your_leetcode_handle"
             className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2.5 pr-4 pl-10 text-sm outline-none transition focus:border-[#7357E8] focus:bg-white focus:ring-3 focus:ring-[#EEE9FF]"
           />
         </div>
@@ -96,13 +105,6 @@ export function SubmissionForm({ problem }) {
           >
             LeetCode Submission URL
           </label>
-          <button
-            type="button"
-            onClick={() => setSubmissionUrl(sampleSubmissionUrl)}
-            className="text-[11px] font-bold text-[#7357E8] hover:underline"
-          >
-            Fill sample URL
-          </button>
         </div>
         <div className="relative">
           <Link2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#777B98]" />
@@ -122,11 +124,14 @@ export function SubmissionForm({ problem }) {
 
       <button
         type="submit"
-        className="flex w-full items-center justify-center gap-2 rounded-xl btn-primary-gradient px-5 py-3 text-sm font-bold text-white shadow-md shadow-[#7357E8]/25 transition hover:opacity-95"
+        disabled={submitting}
+        className="flex w-full items-center justify-center gap-2 rounded-xl btn-primary-gradient px-5 py-3 text-sm font-bold text-white shadow-md shadow-[#7357E8]/25 transition hover:opacity-95 disabled:opacity-60"
       >
         <Send className="h-4 w-4" />
         <span>
-          {problem.status === SUBMISSION_STATUS.REJECTED
+          {submitting
+            ? 'Submitting...'
+            : problem.status === SUBMISSION_STATUS.REJECTED
             ? 'Resubmit Solution'
             : 'Submit Solution for Verification'}
         </span>

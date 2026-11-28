@@ -7,7 +7,6 @@ import {
   IdCard,
   Mail,
   Medal,
-  RotateCcw,
   Save,
   Sparkles,
   User,
@@ -30,8 +29,8 @@ const DEPARTMENTS = [
 const YEARS = ['First Year', 'Second Year', 'Third Year', 'Final Year'];
 
 export default function Profile() {
-  const { user, updateProfile, resetDemoAll } = useAuth();
-  const { stats, currentRank, reloadFromStorage } = useChallenges();
+  const { user, updateProfile } = useAuth();
+  const { stats, currentRank } = useChallenges();
 
   const [form, setForm] = useState(() => ({
     name: user?.name || '',
@@ -58,21 +57,6 @@ export default function Profile() {
     } else {
       toast.error(result.error || 'Could not update profile.');
     }
-  };
-
-  const handleResetDemo = async () => {
-    const res = await resetDemoAll();
-    if (res?.user) {
-      setForm({
-        name: res.user.name || '',
-        college: res.user.college || 'SVCE',
-        department: res.user.department || 'Information Technology',
-        year: res.user.year || 'Third Year',
-        leetcodeUsername: res.user.leetcodeUsername || '',
-      });
-    }
-    reloadFromStorage();
-    toast.success('Session refreshed.');
   };
 
   return (
@@ -287,7 +271,7 @@ export default function Profile() {
           </form>
         </section>
 
-        {/* Points Breakdown & Demo Reset */}
+        {/* Points Breakdown */}
         <section className="space-y-6 lg:col-span-4">
           <div className="card-surface rounded-3xl p-6">
             <h3 className="text-base font-extrabold text-[#252640]">Automated Points Breakdown</h3>
@@ -321,22 +305,6 @@ export default function Profile() {
                 </span>
               </div>
             </div>
-          </div>
-
-          <div className="card-surface rounded-3xl p-6">
-            <h3 className="text-base font-extrabold text-[#252640]">Demo Session Controls</h3>
-            <p className="mt-1 text-xs leading-relaxed text-[#777B98]">
-              Restore the LocalStorage sandbox back to the default Raviram Anbumani Day 12 demo
-              state.
-            </p>
-            <button
-              type="button"
-              onClick={handleResetDemo}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-4 py-2.5 text-xs font-bold text-[#252640] transition hover:bg-[#EEE9FF]/60"
-            >
-              <RotateCcw className="h-4 w-4 text-[#7357E8]" />
-              Reset Demo Data
-            </button>
           </div>
         </section>
       </div>

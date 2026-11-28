@@ -37,7 +37,7 @@ export default function CompetitionSettings() {
   const handleLifecycleChange = (targetStatus) => {
     const label =
       targetStatus === 'active'
-        ? 'Activate Dec&Dash Competition'
+        ? 'Activate Decade Dash Competition'
         : 'Close Competition Season';
     setConfirmState({
       actionLabel: label,

@@ -2,13 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import {
   fetchCurrentStudent,
   getStoredAuthSession,
-  loginAsDemoStudent,
   loginWithCredentials,
   logoutStudent,
   registerStudent,
   updateStudentProfile,
 } from '../services/authService';
-import { setDevSimulatedTimeOverride } from '../utils/dates';
 
 const AuthContext = createContext(null);
 
@@ -41,14 +39,6 @@ export function AuthProvider({ children }) {
     return result;
   }, []);
 
-  const loginDemo = useCallback(async () => {
-    const result = await loginAsDemoStudent();
-    if (result.ok) {
-      setUser(result.user);
-    }
-    return result;
-  }, []);
-
   const register = useCallback(async (payload) => {
     const result = await registerStudent(payload);
     if (result.ok) {
@@ -74,24 +64,17 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
-  const resetDemoAll = useCallback(async () => {
-    setDevSimulatedTimeOverride(null);
-    return loginDemo();
-  }, [loginDemo]);
-
   const value = useMemo(
     () => ({
       user,
       isAuthenticated: Boolean(user),
       isBootLoading,
       login,
-      loginDemo,
       register,
       updateProfile,
       logout,
-      resetDemoAll,
     }),
-    [user, isBootLoading, login, loginDemo, register, updateProfile, logout, resetDemoAll]
+    [user, isBootLoading, login, register, updateProfile, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

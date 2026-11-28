@@ -5,6 +5,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
+from app.core.dev_clock import get_dev_clock_status
 from app.core.time_ist import (
     CompetitionContext,
     compute_competition_context,
@@ -210,6 +212,7 @@ def get_student_competition_info(
 ) -> StudentCompetitionInfoData:
     comp_settings = load_competition_settings_or_404(db)
     ctx = compute_competition_context(comp_settings, now_utc)
+    clock_info = get_dev_clock_status(get_settings())
     return StudentCompetitionInfoData(
         competition_name=ctx.competition_name,
         tagline=ctx.tagline,
@@ -234,6 +237,7 @@ def get_student_competition_info(
         ),
         is_submission_window_open=ctx.is_submission_window_open,
         server_time_ist=ctx.now_local,
+        is_time_simulated=bool(clock_info["active"]),
         competition_rules=list(COMPETITION_RULES_SUMMARY),
     )
 

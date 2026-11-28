@@ -24,13 +24,13 @@ export default function Rules() {
       id: 'overview',
       title: '1. Event Overview & Confidentiality',
       icon: BookOpen,
-      body: `Dec&Dash runs throughout ${SEASON_CONFIG.seasonLabel}. The coding club publishes one curated LeetCode challenge per day from December 1 to December 30 (30 problems), concluding December 31, 2026. Future challenge problems stay strictly confidential until 12:00 AM IST on their scheduled day.`,
+      body: `Decade Dash runs throughout ${SEASON_CONFIG.seasonLabel}. The coding club publishes one curated LeetCode challenge per day from December 1 to December 30 (30 problems), concluding December 31, 2026. Future challenge problems stay strictly confidential until 12:00 AM IST on their scheduled day.`,
     },
     {
       id: 'daily-rules',
       title: '2. Daily Submission Window (12:00 AM – 11:59:59 PM IST)',
       icon: Clock,
-      body: 'Only today’s challenge can be submitted on Dec&Dash, covering the full 24-hour competition day from 12:00 AM to 11:59:59 PM Indian Standard Time (Asia/Kolkata). Once the competition day ends at 12:00 AM IST the following day, the previous day closes and missed problems remain accessible via "Practice on LeetCode" for independent learning without awarding points or streaks.',
+      body: 'Only today’s challenge can be submitted on Decade Dash, covering the full 24-hour competition day from 12:00 AM to 11:59:59 PM Indian Standard Time (Asia/Kolkata). Once the competition day ends at 12:00 AM IST the following day, the previous day closes and missed problems remain accessible via "Practice on LeetCode" for independent learning without awarding points or streaks.',
     },
     {
       id: 'submission',

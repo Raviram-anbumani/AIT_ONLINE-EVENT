@@ -6,12 +6,20 @@ import { AnimatedCounter } from '../common/AnimatedCounter';
 export function StatsCards() {
   const { stats, currentRank } = useChallenges();
 
+  const adjPart =
+    stats.manualAdjustmentPoints > 0
+      ? ` + ${stats.manualAdjustmentPoints} adj`
+      : stats.manualAdjustmentPoints < 0
+      ? ` - ${Math.abs(stats.manualAdjustmentPoints)} adj`
+      : '';
+  const compPart = stats.completionBonus > 0 ? ` + ${stats.completionBonus} bonus` : '';
+
   const cards = [
     {
       label: 'Total Points',
       value: stats.totalPoints,
       suffix: '',
-      hint: `${stats.problemPoints} pts + ${stats.timeBonusPoints} time + ${stats.loginPoints} login + ${stats.streakBonus} streak`,
+      hint: `${stats.problemPoints} pts + ${stats.timeBonusPoints} time + ${stats.loginPoints} login + ${stats.streakBonus} streak${adjPart}${compPart}`,
       icon: Sparkles,
       bg: 'bg-[#EEE9FF]/75',
       iconBg: 'bg-white text-[#7357E8]',

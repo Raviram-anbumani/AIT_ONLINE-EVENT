@@ -3,8 +3,6 @@
  * Keeps student and admin JWT token storage strictly isolated.
  */
 
-import { getDevSimulatedTimeOverride } from '../utils/dates';
-
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '') || '/api/v1';
 
@@ -144,13 +142,6 @@ export async function apiRequest(
 
   if (body !== undefined && !(body instanceof FormData)) {
     reqHeaders['Content-Type'] = 'application/json';
-  }
-
-  if (import.meta.env.DEV) {
-    const simIso = getDevSimulatedTimeOverride?.();
-    if (simIso) {
-      reqHeaders['X-DecDash-Dev-Now'] = simIso;
-    }
   }
 
   if (auth) {

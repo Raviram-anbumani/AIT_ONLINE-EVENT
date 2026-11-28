@@ -138,12 +138,12 @@ export function ChallengeCalendarGrid({ calendarEntries, onSelectDay }) {
                 ) : (
                   <>
                     <p className={`line-clamp-2 text-[11px] font-bold leading-tight ${style.text}`}>
-                      {entry.problem.title}
+                      {entry.problem?.title || `Day ${entry.day} Challenge`}
                     </p>
                     <p className="mt-1 text-[10px] font-semibold text-[#777B98]">
                       {entry.status === SUBMISSION_STATUS.ACCEPTED
-                        ? `+${entry.earnedPoints} pts`
-                        : `${entry.problem.difficulty}`}
+                        ? `+${Number(entry.earnedPoints ?? 0)} pts`
+                        : entry.problem?.difficulty || 'Challenge'}
                     </p>
                   </>
                 )}

@@ -325,7 +325,7 @@ export default function ScoringConfiguration() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E9E9F2] pb-4">
           <div>
             <h2 className="text-base font-extrabold text-[#252640]">
-              Configurable Time-Bonus Schedule (Demo Config)
+              Configurable Time-Bonus Schedule
             </h2>
             <p className="text-xs text-[#777B98]">
               Define non-overlapping IST time intervals across the 24-hour competition day (12:00 AM – 11:59:59 PM IST)

@@ -1,6 +1,6 @@
 /**
  * Central authoritative IST (Asia/Kolkata) clock and competition window utilities.
- * Dec&Dash runs December 1–30, 2026 (30 challenges) and concludes December 31, 2026.
+ * Decade Dash runs December 1–30, 2026 (30 challenges) and concludes December 31, 2026.
  * Official daily submission window: 12:00 AM to 11:59:59 PM IST (full 24-hour day: 00:00:00–23:59:59).
  */
 
@@ -23,9 +23,22 @@ export const SEASON_CONFIG = {
   submissionDeadlineLabel: '11:59 PM IST',
 };
 
-// Default simulated anchor: Dec 12, 2026 at 08:30:00 AM IST
-const DEFAULT_ANCHOR_MS = new Date('2026-12-12T08:30:00+05:30').getTime();
 let anchorLoadRealMs = Date.now();
+let serverClockSync = null;
+
+export function setServerClockSync(serverIsoString) {
+  if (!serverIsoString) {
+    serverClockSync = null;
+    return;
+  }
+  const parsedMs = new Date(serverIsoString).getTime();
+  if (!Number.isNaN(parsedMs)) {
+    serverClockSync = {
+      serverMs: parsedMs,
+      syncedAtRealMs: Date.now(),
+    };
+  }
+}
 
 export const DEV_TIME_PRESETS = [
   {
@@ -113,19 +126,18 @@ export function setDevSimulatedTimeOverride(presetIdOrNull, customIso = null) {
  * (or real time if current date is inside Dec 1–31, 2026).
  */
 export function getAuthoritativeNow() {
+  if (serverClockSync) {
+    const elapsed = Math.max(0, Date.now() - serverClockSync.syncedAtRealMs);
+    return new Date(serverClockSync.serverMs + elapsed);
+  }
+
   const override = getDevSimulatedTimeOverride();
   if (override && typeof override.baseMs === 'number') {
     const elapsed = Math.max(0, Date.now() - (override.setAtRealMs ?? anchorLoadRealMs));
     return new Date(override.baseMs + elapsed);
   }
 
-  const realNow = Date.now();
-  const decStart = new Date('2026-12-01T00:00:00+05:30').getTime();
-  const decEnd = new Date('2026-12-31T23:59:59+05:30').getTime();
-  if (realNow >= decStart && realNow <= decEnd) {
-    return new Date(realNow);
-  }
-  return new Date(DEFAULT_ANCHOR_MS + Math.max(0, realNow - anchorLoadRealMs));
+  return new Date(Date.now());
 }
 
 /**

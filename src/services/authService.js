@@ -11,12 +11,6 @@ import {
 } from './apiClient';
 import { removeStorage, STORAGE_KEYS, writeStorage } from '../utils/storage';
 
-export const DEMO_AUTH_HINT = {
-  identifier: 'raviram.23bit@svce.ac.in',
-  regNo: '23BITXXX',
-  password: 'decdash2026',
-};
-
 export function mapStudentDto(dto) {
   if (!dto) return null;
   return {
@@ -93,14 +87,6 @@ export async function loginWithCredentials({ identifier, password, remember = tr
       error: err?.message || 'Unable to sign in. Please check your credentials.',
     };
   }
-}
-
-export async function loginAsDemoStudent() {
-  return loginWithCredentials({
-    identifier: DEMO_AUTH_HINT.identifier,
-    password: DEMO_AUTH_HINT.password,
-    remember: true,
-  });
 }
 
 export async function registerStudent(payload) {

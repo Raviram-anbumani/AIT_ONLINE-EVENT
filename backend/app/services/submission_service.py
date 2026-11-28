@@ -21,6 +21,7 @@ from app.models.student import Student
 from app.models.student_activity import StudentActivity
 from app.models.submission import Submission
 from app.schemas.submission import (
+    PROBLEM_SUBMISSION_PATH_RE,
     AdminAcceptSubmissionRequest,
     AdminRejectSubmissionRequest,
     AdminSubmissionItem,
@@ -31,7 +32,12 @@ from app.schemas.submission import (
     parse_and_validate_leetcode_submission_url,
 )
 from app.services.competition_service import load_competition_settings_or_404
-from app.services.scoring_service import score_accepted_submission
+from app.services.points_service import load_active_scoring_config
+from app.services.scoring_service import (
+    calculate_time_bonus_from_config,
+    resolve_difficulty_points,
+    score_accepted_submission,
+)
 
 
 def _role_display_label(role: str) -> str:
@@ -77,9 +83,31 @@ def _to_admin_submission_item(
     submission: Submission,
     *,
     tz_name: str,
+    comp_settings=None,
+    scoring_config=None,
 ) -> AdminSubmissionItem:
     submitted_utc = ensure_utc(submission.submitted_at)
     reviewed_utc = ensure_utc(submission.reviewed_at) if submission.reviewed_at else None
+
+    if submission.status == "accepted":
+        exp_diff = int(submission.awarded_difficulty_points or 0)
+        exp_time = int(submission.awarded_time_bonus or 0)
+    elif submission.status == "rejected":
+        exp_diff = 0
+        exp_time = 0
+    elif scoring_config is not None and comp_settings is not None:
+        exp_diff = resolve_difficulty_points(submission.challenge.difficulty, scoring_config)
+        exp_time = calculate_time_bonus_from_config(
+            submitted_utc,
+            submission.challenge.challenge_date,
+            comp_settings=comp_settings,
+            scoring_config=scoring_config,
+            within_window=bool(submission.within_window),
+        )
+    else:
+        exp_diff = 0
+        exp_time = 0
+
     return AdminSubmissionItem(
         id=submission.id,
         student_id=submission.student_id,
@@ -111,6 +139,9 @@ def _to_admin_submission_item(
         reviewer_note=submission.reviewer_note,
         awarded_difficulty_points=submission.awarded_difficulty_points,
         awarded_time_bonus=submission.awarded_time_bonus,
+        expected_difficulty_points=exp_diff,
+        expected_time_bonus=exp_time,
+        expected_solve_total=exp_diff + exp_time,
         scoring_config_version=submission.scoring_config_version,
     )
 
@@ -175,6 +206,31 @@ def submit_daily_challenge(
             detail="Today's submission window is currently closed.",
         )
 
+    from urllib.parse import urlsplit
+
+    slug_match = PROBLEM_SUBMISSION_PATH_RE.match(urlsplit(canonical_url).path)
+    if slug_match is not None:
+        submitted_slug = slug_match.group("slug").lower()
+        if submitted_slug != challenge.slug.lower():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    f"Submission URL belongs to '{submitted_slug}', not today's challenge "
+                    f"('{challenge.slug}')."
+                ),
+            )
+
+    resolved_lc_username = (
+        payload.leetcode_username
+        if payload.leetcode_username
+        else (student.leetcode_username or "")
+    )
+    if not resolved_lc_username:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="LeetCode username is required for submission.",
+        )
+
     existing_attempts = list(
         db.scalars(
             select(Submission)
@@ -216,7 +272,7 @@ def submit_daily_challenge(
         student_id=student.id,
         challenge_id=challenge.id,
         competition_day=challenge.day_number,
-        leetcode_username=student.leetcode_username or "",
+        leetcode_username=resolved_lc_username,
         submission_url=canonical_url,
         leetcode_submission_id=lc_sub_id,
         status="pending",
@@ -392,7 +448,16 @@ def list_admin_submissions(
     rows = list(
         db.scalars(base_stmt.order_by(*order_clauses).offset(offset).limit(page_size)).all()
     )
-    items = [_to_admin_submission_item(row, tz_name=tz_name) for row in rows]
+    active_cfg = load_active_scoring_config(db)
+    items = [
+        _to_admin_submission_item(
+            row,
+            tz_name=tz_name,
+            comp_settings=comp_settings,
+            scoring_config=active_cfg,
+        )
+        for row in rows
+    ]
     return PaginatedAdminSubmissionsData(
         items=items,
         total=total,
@@ -424,7 +489,13 @@ def get_admin_submission_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Submission not found.",
         )
-    return _to_admin_submission_item(submission, tz_name=tz_name)
+    active_cfg = load_active_scoring_config(db)
+    return _to_admin_submission_item(
+        submission,
+        tz_name=tz_name,
+        comp_settings=comp_settings,
+        scoring_config=active_cfg,
+    )
 
 
 def accept_submission(
@@ -478,6 +549,8 @@ def accept_submission(
             detail="Cannot accept a future-dated or unscheduled submission.",
         )
 
+    override_applied = False
+    override_reason = payload.override_reason if payload is not None else None
     if not submission.window_override_approved:
         valid_time = is_within_submission_window(
             submitted_utc,
@@ -487,10 +560,25 @@ def accept_submission(
             tz_name=comp_settings.timezone,
         )
         if not submission.within_window or not valid_time:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot accept an out-of-window submission without explicit override approval.",
-            )
+            if payload is not None and payload.confirm_out_of_window_override:
+                if admin.role != AdminRole.SUPER_ADMIN.value:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Only Super Admins may override out-of-window submissions.",
+                    )
+                effective_reason = override_reason or payload.reviewer_note
+                if not effective_reason or len(effective_reason.strip()) < 3:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail="Out-of-window override requires a justification reason.",
+                    )
+                override_applied = True
+                override_reason = effective_reason.strip()
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Cannot accept an out-of-window submission without explicit override approval.",
+                )
 
     already_accepted = db.scalar(
         select(Submission.id).where(
@@ -505,22 +593,29 @@ def accept_submission(
             detail="An accepted submission already exists for this student on this competition day.",
         )
 
-    reviewer_note = payload.reviewer_note if payload is not None else None
+    reviewer_note = (
+        override_reason
+        if override_applied and not (payload and payload.reviewer_note)
+        else (payload.reviewer_note if payload is not None else None)
+    )
     try:
+        cas_values = {
+            "status": "accepted",
+            "accepted_day_lock": submission.competition_day,
+            "reviewed_at": authoritative_utc,
+            "reviewed_by_admin_id": admin.id,
+            "reviewer_note": reviewer_note,
+            "updated_at": authoritative_utc,
+        }
+        if override_applied:
+            cas_values["window_override_approved"] = True
         cas = db.execute(
             update(Submission)
             .where(
                 Submission.id == submission.id,
                 Submission.status == "pending",
             )
-            .values(
-                status="accepted",
-                accepted_day_lock=submission.competition_day,
-                reviewed_at=authoritative_utc,
-                reviewed_by_admin_id=admin.id,
-                reviewer_note=reviewer_note,
-                updated_at=authoritative_utc,
-            )
+            .values(**cas_values)
         )
         if cas.rowcount != 1:
             db.rollback()

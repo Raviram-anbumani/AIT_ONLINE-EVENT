@@ -50,7 +50,7 @@ export function ChallengeDetailsModal({ entry, onClose }) {
                 }
                 subMessage={
                   isFinale
-                    ? `Dec&Dash concludes Dec 31, 2026. Winners announced in ${SEASON_CONFIG.winnerAnnouncementWindow}.`
+                    ? `Decade Dash concludes Dec 31, 2026. Winners announced in ${SEASON_CONFIG.winnerAnnouncementWindow}.`
                     : 'Your next challenge is waiting. Come back tomorrow!'
                 }
               />
@@ -87,20 +87,23 @@ export function ChallengeDetailsModal({ entry, onClose }) {
 
               <div>
                 <h3 className="text-xl font-extrabold text-[#252640]">
-                  #{problem.leetcodeNumber}. {problem.title}
+                  {problem?.leetcodeNumber ? `#${problem.leetcodeNumber}. ` : ''}
+                  {problem?.title || `Day ${day} Challenge`}
                 </h3>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                  <DifficultyBadge difficulty={problem.difficulty} />
+                  {problem?.difficulty && <DifficultyBadge difficulty={problem.difficulty} />}
                   <StatusBadge status={status} />
                   {status === SUBMISSION_STATUS.ACCEPTED && (
                     <span className="rounded-full bg-[#E5F8F0] px-3 py-1 text-xs font-extrabold text-[#1E8E68]">
-                      +{entry.earnedDifficultyPoints} diff • +{entry.earnedTimeBonus} time
+                      +{Number(entry.earnedDifficultyPoints ?? 0)} diff • +{Number(entry.earnedTimeBonus ?? 0)} time
                     </span>
                   )}
                 </div>
               </div>
 
-              <p className="text-sm leading-relaxed text-[#525573]">{problem.summary}</p>
+              {problem?.summary && (
+                <p className="text-sm leading-relaxed text-[#525573]">{problem.summary}</p>
+              )}
 
               {/* Today's Countdown when open */}
               {isToday && isWindowOpen && status !== SUBMISSION_STATUS.ACCEPTED && (
@@ -112,7 +115,7 @@ export function ChallengeDetailsModal({ entry, onClose }) {
                 <div className="space-y-2 rounded-2xl border border-[#B9EBD7] bg-[#E5F8F0]/75 p-4 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-[#256D55]">Difficulty + Time Bonus</span>
-                    <span className="font-extrabold text-[#1E8E68]">+{entry.earnedPoints} pts</span>
+                    <span className="font-extrabold text-[#1E8E68]">+{Number(entry.earnedPoints ?? 0)} pts</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-[#256D55]">Original Submission</span>
@@ -161,7 +164,7 @@ export function ChallengeDetailsModal({ entry, onClose }) {
                     This challenge&apos;s submission window has ended.
                   </p>
                   <p className="mt-1">
-                    You can solve it independently on LeetCode for practice, without affecting Dec&amp;Dash points or streaks.
+                    You can solve it independently on LeetCode for practice, without affecting Decade Dash points or streaks.
                   </p>
                 </div>
               )}

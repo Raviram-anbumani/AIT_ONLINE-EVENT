@@ -717,3 +717,255 @@ def test_concurrent_admin_accept_prevents_double_acceptance_per_day(
         )
         == 1
     )
+
+
+def test_submission_leetcode_username_and_challenge_slug_validation(
+    client: TestClient, db_session: Session
+) -> None:
+    seed_core_reference_data(db_session)
+
+    stu_no_lc = Student(
+        id="stu-nolc-1",
+        name="No LC Handle",
+        reg_no="2023NLC01",
+        email="nolc@svce.ac.in",
+        college="SVCE",
+        department="IT",
+        year="Third Year",
+        leetcode_username="",
+        password_hash=hash_password("ValidPass123!"),
+        account_status="active",
+        is_demo=False,
+    )
+    stu_with_lc = Student(
+        id="stu-withlc-1",
+        name="With LC Handle",
+        reg_no="2023WLC01",
+        email="withlc@svce.ac.in",
+        college="SVCE",
+        department="IT",
+        year="Third Year",
+        leetcode_username="valid_coder",
+        password_hash=hash_password("ValidPass123!"),
+        account_status="active",
+        is_demo=False,
+    )
+    db_session.add_all([stu_no_lc, stu_with_lc])
+    db_session.commit()
+
+    tok_no_lc = client.post(
+        "/api/v1/auth/student/login",
+        json={"email": "nolc@svce.ac.in", "password": "ValidPass123!"},
+    ).json()["data"]["tokens"]["access_token"]
+    tok_with_lc = client.post(
+        "/api/v1/auth/student/login",
+        json={"email": "withlc@svce.ac.in", "password": "ValidPass123!"},
+    ).json()["data"]["tokens"]["access_token"]
+
+    t_day1 = datetime(2026, 12, 1, 9, 0, 0, tzinfo=IST)
+    with freeze_clock(t_day1):
+        # 1. Missing leetcode_username when profile has none -> 422
+        r_missing = client.post(
+            "/api/v1/student/submissions",
+            headers={"Authorization": f"Bearer {tok_no_lc}"},
+            json={
+                "challenge_id": "dec-day-1",
+                "submission_url": "https://leetcode.com/problems/group-anagrams/submissions/910001/",
+            },
+        )
+        assert r_missing.status_code == 422
+
+        # 2. URL for a different LeetCode problem (two-sum instead of group-anagrams) -> 422
+        r_wrong_slug = client.post(
+            "/api/v1/student/submissions",
+            headers={"Authorization": f"Bearer {tok_with_lc}"},
+            json={
+                "challenge_id": "dec-day-1",
+                "leetcode_username": "valid_coder",
+                "submission_url": "https://leetcode.com/problems/two-sum/submissions/910002/",
+            },
+        )
+        assert r_wrong_slug.status_code == 422
+
+        # 3. Valid leetcode_username + matching Day 1 submission URL -> 201
+        r_ok = client.post(
+            "/api/v1/student/submissions",
+            headers={"Authorization": f"Bearer {tok_no_lc}"},
+            json={
+                "challenge_id": "dec-day-1",
+                "leetcode_username": "custom_lc_handle",
+                "submission_url": "https://leetcode.com/problems/group-anagrams/submissions/910003/",
+            },
+        )
+        assert r_ok.status_code == 201
+        assert r_ok.json()["data"]["status"] == "pending"
+
+        # Verify stored on Submission row
+        saved = db_session.get(Submission, r_ok.json()["data"]["id"])
+        assert saved is not None
+        assert saved.leetcode_username == "custom_lc_handle"
+
+        # 4. Duplicate submission on same day -> 409
+        r_dup = client.post(
+            "/api/v1/student/submissions",
+            headers={"Authorization": f"Bearer {tok_no_lc}"},
+            json={
+                "challenge_id": "dec-day-1",
+                "leetcode_username": "custom_lc_handle",
+                "submission_url": "https://leetcode.com/problems/group-anagrams/submissions/910004/",
+            },
+        )
+        assert r_dup.status_code == 409
+
+
+def test_admin_scoring_preview_and_out_of_window_override_policy(
+    client: TestClient, db_session: Session
+) -> None:
+    seed_core_reference_data(db_session)
+
+    super_admin = Admin(
+        id="adm-ovr-super",
+        name="Override Super",
+        email="ovrsuper@decanddash.in",
+        password_hash=hash_password("SuperPass123!"),
+        role="super_admin",
+        title="Lead",
+        department="CSE",
+        is_active=True,
+    )
+    club_admin = Admin(
+        id="adm-ovr-club",
+        name="Override Club",
+        email="ovrclub@decanddash.in",
+        password_hash=hash_password("ClubPass123!"),
+        role="admin",
+        title="Reviewer",
+        department="CSE",
+        is_active=True,
+    )
+    stu1 = Student(
+        id="stu-ovr-1",
+        name="Preview Student",
+        reg_no="2023OVR01",
+        email="ovr1@svce.ac.in",
+        college="SVCE",
+        department="IT",
+        year="Third Year",
+        leetcode_username="ovr_stu1",
+        password_hash=hash_password("ValidPass123!"),
+        account_status="active",
+        is_demo=False,
+    )
+    db_session.add_all([super_admin, club_admin, stu1])
+    db_session.commit()
+
+    super_tok = client.post(
+        "/api/v1/auth/admin/login",
+        json={"email": "ovrsuper@decanddash.in", "password": "SuperPass123!"},
+    ).json()["data"]["tokens"]["access_token"]
+    club_tok = client.post(
+        "/api/v1/auth/admin/login",
+        json={"email": "ovrclub@decanddash.in", "password": "ClubPass123!"},
+    ).json()["data"]["tokens"]["access_token"]
+    stu_tok = client.post(
+        "/api/v1/auth/student/login",
+        json={"email": "ovr1@svce.ac.in", "password": "ValidPass123!"},
+    ).json()["data"]["tokens"]["access_token"]
+
+    # Day 1 is Medium (20 pts). Submitted at 08:00 AM IST -> +16 time bonus = 36 total
+    t_day1 = datetime(2026, 12, 1, 8, 0, 0, tzinfo=IST)
+    with freeze_clock(t_day1):
+        sub_res = client.post(
+            "/api/v1/student/submissions",
+            headers={"Authorization": f"Bearer {stu_tok}"},
+            json={
+                "challenge_id": "dec-day-1",
+                "leetcode_username": "ovr_stu1",
+                "submission_url": "https://leetcode.com/problems/group-anagrams/submissions/920001/",
+            },
+        )
+        assert sub_res.status_code == 201
+        sub_id = sub_res.json()["data"]["id"]
+
+    # Admin preview on Day 2 (delayed verification) still uses Day 1 08:00 IST (+16)
+    with freeze_clock(datetime(2026, 12, 2, 15, 0, 0, tzinfo=IST)):
+        q_res = client.get(
+            "/api/v1/admin/submissions",
+            headers={"Authorization": f"Bearer {club_tok}"},
+        )
+        assert q_res.status_code == 200
+        item = next(x for x in q_res.json()["data"]["items"] if x["id"] == sub_id)
+        assert item["expected_difficulty_points"] == 20
+        assert item["expected_time_bonus"] == 16
+        assert item["expected_solve_total"] == 36
+
+        # Normal in-window acceptance without override flag
+        acc_res = client.post(
+            f"/api/v1/admin/submissions/{sub_id}/accept",
+            headers={"Authorization": f"Bearer {club_tok}"},
+            json={},
+        )
+        assert acc_res.status_code == 200
+        assert acc_res.json()["data"]["awarded_difficulty_points"] == 20
+        assert acc_res.json()["data"]["awarded_time_bonus"] == 16
+
+    # Out-of-window submission on Day 2 (late timestamp)
+    late_sub = Submission(
+        id="sub-late-ovr-1",
+        student_id=stu1.id,
+        challenge_id="dec-day-2",
+        competition_day=2,
+        leetcode_username="ovr_stu1",
+        submission_url="https://leetcode.com/problems/product-of-array-except-self/submissions/920002/",
+        leetcode_submission_id="920002",
+        status="pending",
+        submitted_at=datetime(2026, 12, 3, 0, 5, 0, tzinfo=IST).astimezone(timezone.utc),
+        within_window=False,
+        window_override_approved=False,
+        attempt_number=1,
+        is_demo=False,
+    )
+    db_session.add(late_sub)
+    db_session.commit()
+
+    with freeze_clock(datetime(2026, 12, 3, 10, 0, 0, tzinfo=IST)):
+        # Normal accept blocked (400)
+        assert (
+            client.post(
+                "/api/v1/admin/submissions/sub-late-ovr-1/accept",
+                headers={"Authorization": f"Bearer {super_tok}"},
+                json={},
+            ).status_code
+            == 400
+        )
+        # Club Admin cannot override (403)
+        assert (
+            client.post(
+                "/api/v1/admin/submissions/sub-late-ovr-1/accept",
+                headers={"Authorization": f"Bearer {club_tok}"},
+                json={"confirm_out_of_window_override": True, "override_reason": "Club attempt"},
+            ).status_code
+            == 403
+        )
+        # Super Admin override without reason -> 422
+        assert (
+            client.post(
+                "/api/v1/admin/submissions/sub-late-ovr-1/accept",
+                headers={"Authorization": f"Bearer {super_tok}"},
+                json={"confirm_out_of_window_override": True},
+            ).status_code
+            == 422
+        )
+        # Super Admin override with reason -> 200 (difficulty awarded, 0 time bonus)
+        ovr_res = client.post(
+            "/api/v1/admin/submissions/sub-late-ovr-1/accept",
+            headers={"Authorization": f"Bearer {super_tok}"},
+            json={
+                "confirm_out_of_window_override": True,
+                "override_reason": "Verified server outage during submission",
+            },
+        )
+        assert ovr_res.status_code == 200
+        assert ovr_res.json()["data"]["window_override_approved"] is True
+        assert ovr_res.json()["data"]["awarded_difficulty_points"] == 20
+        assert ovr_res.json()["data"]["awarded_time_bonus"] == 0

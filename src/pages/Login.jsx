@@ -1,31 +1,34 @@
 import { motion } from 'framer-motion';
-import { ArrowRight, Eye, EyeOff, Lock, Mail, ShieldAlert, Sparkles, Trophy } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock, Mail, Sparkles, Trophy } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { useAuth } from '../context/AuthContext';
-import { DEMO_AUTH_HINT } from '../services/authService';
 
 export default function Login() {
-  const { login, loginDemo } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
 
-  const [identifier, setIdentifier] = useState(DEMO_AUTH_HINT.regNo);
-  const [password, setPassword] = useState(DEMO_AUTH_HINT.password);
-  const [remember, setRemember] = useState(true);
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
     if (!identifier.trim() || !password) {
-      setError('Please enter your college email / registration number and password.');
+      setError('Please enter your college email / register number and password.');
       return;
     }
 
+    setSubmitting(true);
     const result = await login({ identifier, password, remember });
+    setSubmitting(false);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -33,16 +36,6 @@ export default function Login() {
 
     toast.success(`Welcome back, ${result.user.name.split(' ')[0]}!`);
     navigate('/dashboard');
-  };
-
-  const handleDemoLogin = async () => {
-    const result = await loginDemo();
-    if (result.ok) {
-      toast.success('Signed in as demo student Raviram Anbumani.');
-      navigate('/dashboard');
-    } else if (result.error) {
-      setError(result.error);
-    }
   };
 
   return (
@@ -97,23 +90,8 @@ export default function Login() {
             <div>
               <h1 className="text-2xl font-extrabold text-[#252640]">Student Sign In</h1>
               <p className="mt-1 text-sm text-[#777B98]">
-                Access your Dec&amp;Dash daily quests and progress.
+                Access your Decade Dash daily quests and progress.
               </p>
-            </div>
-          </div>
-
-          {/* Demo Auth Notice */}
-          <div className="mt-5 rounded-2xl border border-[#D6CBFF] bg-[#EEE9FF]/65 p-3.5">
-            <div className="flex items-start gap-2.5">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#5741C8]" />
-              <div className="text-xs text-[#252640]">
-                <p className="font-bold text-[#5741C8]">Frontend Demo Mode (LocalStorage)</p>
-                <p className="mt-0.5 text-[#525573]">
-                  Demo account: <span className="font-bold">{DEMO_AUTH_HINT.regNo}</span> or{' '}
-                  <span className="font-bold">{DEMO_AUTH_HINT.identifier}</span> • Password:{' '}
-                  <span className="font-bold">{DEMO_AUTH_HINT.password}</span>
-                </p>
-              </div>
             </div>
           </div>
 
@@ -138,7 +116,7 @@ export default function Login() {
                   type="text"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="23BITXXX or student@svce.ac.in"
+                  placeholder="2127240801073 or 2024it0098@svce.ac.in"
                   className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2.5 pr-4 pl-10 text-sm text-[#252640] outline-none transition focus:border-[#7357E8] focus:bg-white focus:ring-3 focus:ring-[#EEE9FF]"
                 />
               </div>
@@ -183,32 +161,22 @@ export default function Login() {
                 Remember me on this device
               </label>
               <span className="text-xs font-medium text-[#777B98]">
-                FastAPI auth ready
+                SVCE Student Portal
               </span>
             </div>
 
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 rounded-xl btn-primary-gradient px-5 py-3 text-sm font-bold text-white shadow-md shadow-[#7357E8]/25 transition hover:opacity-95"
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl btn-primary-gradient px-5 py-3 text-sm font-bold text-white shadow-md shadow-[#7357E8]/25 transition hover:opacity-95 disabled:opacity-60"
             >
-              <span>Sign In to Dashboard</span>
+              <span>{submitting ? 'Signing In...' : 'Sign In to Dashboard'}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>
 
-          <div className="mt-4">
-            <button
-              type="button"
-              onClick={handleDemoLogin}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#D6CBFF] bg-[#EEE9FF]/70 px-5 py-2.5 text-sm font-bold text-[#5741C8] transition hover:bg-[#EEE9FF]"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>Quick Demo Login (Raviram Anbumani)</span>
-            </button>
-          </div>
-
           <p className="mt-6 text-center text-xs font-medium text-[#777B98]">
-            New to Dec&amp;Dash December 2026?{' '}
+            New to Decade Dash December 2026?{' '}
             <Link to="/register" className="font-bold text-[#7357E8] hover:underline">
               Create student account
             </Link>

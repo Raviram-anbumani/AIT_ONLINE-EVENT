@@ -4,7 +4,7 @@ import { MOCK_ACHIEVEMENTS } from '../data/mockAchievements';
 import { notifyClockUpdated, useCountdown } from '../hooks/useCountdown';
 import { apiRequest } from '../services/apiClient';
 import { SUBMISSION_STATUS } from '../utils/calendarStatus';
-import { setDevSimulatedTimeOverride } from '../utils/dates';
+import { setDevSimulatedTimeOverride, setServerClockSync } from '../utils/dates';
 import { getDifficultyPoints } from '../utils/scoring';
 import { useAuth } from './AuthContext';
 import { useNotifications } from './NotificationContext';
@@ -28,9 +28,11 @@ function mapBackendStatus(raw) {
   return BACKEND_STATUS_TO_UI[String(raw).toLowerCase()] || SUBMISSION_STATUS.NOT_SUBMITTED;
 }
 
-function mapChallengeDto(ch, submission = null, statusOverride = null) {
+function mapChallengeDto(ch, submission = null, statusOverride = null, isWindowOpen = false) {
   if (!ch) return null;
   const difficulty = ch.difficulty || 'Medium';
+  const earnedDiff = submission?.awardedDifficultyPoints ?? 0;
+  const earnedTime = submission?.awardedTimeBonus ?? 0;
   return {
     id: ch.id,
     day: ch.day_number,
@@ -48,6 +50,10 @@ function mapChallengeDto(ch, submission = null, statusOverride = null) {
     hint: ch.hint,
     status: statusOverride || mapBackendStatus(ch.status || submission?.status || 'available'),
     submission: submission || null,
+    earnedDifficultyPoints: earnedDiff,
+    earnedTimeBonus: earnedTime,
+    earnedPoints: earnedDiff + earnedTime,
+    isWindowOpen: Boolean(isWindowOpen),
   };
 }
 
@@ -190,6 +196,11 @@ function ChallengeProviderInner({ user, children }) {
     let dash = dashRes.status === 'fulfilled' ? dashRes.value?.data || null : null;
     const comp = compRes.status === 'fulfilled' ? compRes.value?.data || null : null;
 
+    if (comp?.server_time_ist) {
+      setServerClockSync(comp.server_time_ist);
+      notifyClockUpdated();
+    }
+
     if (!dash && !comp) {
       const reason =
         dashRes.status === 'rejected'
@@ -325,13 +336,29 @@ function ChallengeProviderInner({ user, children }) {
     return map;
   }, [submissionsList]);
 
+  const effectiveCurrentDay = dashboard?.current_day ?? currentCompDay;
+  const effectiveWindowState = useMemo(() => {
+    if (competitionInfo?.status === 'upcoming') return 'pre_season';
+    if (competitionInfo?.status === 'completed') return 'closed';
+    if (competitionInfo) {
+      return competitionInfo.is_submission_window_open ? 'open' : 'closed';
+    }
+    return windowState;
+  }, [competitionInfo, windowState]);
+
   const problems = useMemo(
     () =>
       visibleChallengesRaw.map((item) => {
-        const sub = submissionsByDay[item.day_number] || null;
-        return mapChallengeDto(item, sub, mapBackendStatus(item.day_status || item.status));
+        const ch = item.challenge || item;
+        const sub = submissionsByDay[ch.day_number] || null;
+        return mapChallengeDto(
+          ch,
+          sub,
+          mapBackendStatus(item.day_state || ch.status),
+          ch.day_number === effectiveCurrentDay && effectiveWindowState === 'open'
+        );
       }),
-    [visibleChallengesRaw, submissionsByDay]
+    [visibleChallengesRaw, submissionsByDay, effectiveCurrentDay, effectiveWindowState]
   );
 
   const todayProblem = useMemo(() => {
@@ -345,13 +372,29 @@ function ChallengeProviderInner({ user, children }) {
             challenge_id: ch.id,
           })
         : submissionsByDay[ch.day_number] || null;
-    return mapChallengeDto(ch, sub, mapBackendStatus(todayChallengeData.day_status));
-  }, [todayChallengeData, submissionsByDay]);
+    return mapChallengeDto(
+      ch,
+      sub,
+      mapBackendStatus(todayChallengeData.submission_status || todayChallengeData.day_status),
+      Boolean(todayChallengeData.can_submit || effectiveWindowState === 'open')
+    );
+  }, [todayChallengeData, submissionsByDay, effectiveWindowState]);
 
   const calendarEntries = useMemo(() => {
     if (!calendarData?.days) return [];
-    return calendarData.days.map((entry) => {
+    const problemsByDay = new Map(problems.map((p) => [p.day, p]));
+    const mapped = calendarData.days.map((entry) => {
       const sub = submissionsByDay[entry.day_number] || null;
+      const fullProblem = problemsByDay.get(entry.day_number) || null;
+      const earnedDifficultyPoints = Number(
+        sub?.awardedDifficultyPoints ?? fullProblem?.earnedDifficultyPoints ?? 0
+      );
+      const earnedTimeBonus = Number(
+        sub?.awardedTimeBonus ?? fullProblem?.earnedTimeBonus ?? 0
+      );
+      const earnedPoints = earnedDifficultyPoints + earnedTimeBonus;
+      const isToday = entry.day_number === effectiveCurrentDay;
+      const isWindowOpen = isToday && effectiveWindowState === 'open';
       const problem = entry.challenge
         ? {
             id: entry.challenge.id,
@@ -361,23 +404,54 @@ function ChallengeProviderInner({ user, children }) {
             points: getDifficultyPoints(entry.challenge.difficulty),
             leetcodeNumber: entry.challenge.leetcode_number,
             topic: entry.challenge.topic,
-            slug: '',
-            leetcodeUrl: 'https://leetcode.com/problems/',
-            summary: '',
-            hint: '',
+            slug: fullProblem?.slug || '',
+            leetcodeUrl: fullProblem?.leetcodeUrl || 'https://leetcode.com/problems/',
+            summary: fullProblem?.summary || fullProblem?.description || '',
+            hint: fullProblem?.hint || '',
           }
-        : null;
+        : fullProblem;
       return {
         day: entry.day_number,
         date: entry.date,
         status: mapBackendStatus(entry.state),
         isLocked: Boolean(entry.is_locked),
+        isToday,
+        isWindowOpen,
+        isFinale: false,
         solvingCreditEarned: Boolean(entry.solving_credit_earned),
+        earnedDifficultyPoints,
+        earnedTimeBonus,
+        earnedPoints,
         problem,
         submission: sub,
       };
     });
-  }, [calendarData, submissionsByDay]);
+
+    const hasFinale = mapped.some((e) => e.day === 31 || e.isFinale);
+    if (!hasFinale && mapped.length === 30) {
+      const isFinaleUnlocked =
+        competitionInfo?.status === 'completed' || effectiveCurrentDay >= 31;
+      mapped.push({
+        day: 31,
+        date: '2026-12-31',
+        status: SUBMISSION_STATUS.FINALE,
+        isLocked: !isFinaleUnlocked,
+        isToday: false,
+        isWindowOpen: false,
+        isFinale: true,
+        title: 'Decade Dash Season Finale',
+        summary:
+          'Decade Dash concludes on December 31, 2026. Final leaderboard verification finishes before winners are announced in January 2027.',
+        solvingCreditEarned: false,
+        earnedDifficultyPoints: 0,
+        earnedTimeBonus: 0,
+        earnedPoints: 0,
+        problem: null,
+        submission: null,
+      });
+    }
+    return mapped;
+  }, [calendarData, problems, submissionsByDay, effectiveCurrentDay, effectiveWindowState, competitionInfo]);
 
   const dailyLedger = useMemo(() => {
     const byDay = new Map();
@@ -462,16 +536,6 @@ function ChallengeProviderInner({ user, children }) {
     });
   }, [dashboard, stats]);
 
-  const effectiveCurrentDay = dashboard?.current_day ?? currentCompDay;
-  const effectiveWindowState = useMemo(() => {
-    if (competitionInfo?.status === 'upcoming') return 'pre_season';
-    if (competitionInfo?.status === 'completed') return 'closed';
-    if (competitionInfo) {
-      return competitionInfo.is_submission_window_open ? 'open' : 'closed';
-    }
-    return windowState;
-  }, [competitionInfo, windowState]);
-
   const submitSolution = useCallback(
     async ({ day, leetcodeUsername, submissionUrl }) => {
       if (!user) return { ok: false, error: 'Please log in first.' };
@@ -539,6 +603,7 @@ function ChallengeProviderInner({ user, children }) {
       istParts,
       isLoadingData,
       dataError,
+      isTimeSimulated: Boolean(competitionInfo?.is_time_simulated),
       currentDay: effectiveCurrentDay,
       currentCompDay: effectiveCurrentDay,
       windowState: effectiveWindowState,

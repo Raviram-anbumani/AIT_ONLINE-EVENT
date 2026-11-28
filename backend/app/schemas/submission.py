@@ -71,6 +71,14 @@ class StudentSubmitRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     challenge_id: str = Field(..., min_length=1, max_length=64)
+    leetcode_username: Annotated[
+        str | None,
+        Field(
+            default=None,
+            validation_alias=AliasChoices("leetcode_username", "leetcodeUsername"),
+            max_length=80,
+        ),
+    ]
     submission_url: Annotated[
         str,
         Field(
@@ -88,6 +96,20 @@ class StudentSubmitRequest(BaseModel):
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("challenge_id is required.")
+        return cleaned
+
+    @field_validator("leetcode_username")
+    @classmethod
+    def clean_leetcode_username(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) < 2 or any(ch.isspace() for ch in cleaned):
+            raise ValueError(
+                "LeetCode username must be at least 2 characters without spaces."
+            )
         return cleaned
 
     @field_validator("submission_url")
@@ -116,6 +138,9 @@ class StudentSubmissionItem(BaseModel):
     rejection_reason: str | None = None
     awarded_difficulty_points: int = 0
     awarded_time_bonus: int = 0
+    expected_difficulty_points: int = 0
+    expected_time_bonus: int = 0
+    expected_solve_total: int = 0
     scoring_config_version: int | None = None
 
 
@@ -154,6 +179,9 @@ class AdminSubmissionItem(BaseModel):
     reviewer_note: str | None = None
     awarded_difficulty_points: int = 0
     awarded_time_bonus: int = 0
+    expected_difficulty_points: int = 0
+    expected_time_bonus: int = 0
+    expected_solve_total: int = 0
     scoring_config_version: int | None = None
 
 
@@ -169,8 +197,10 @@ class AdminAcceptSubmissionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reviewer_note: str | None = Field(default=None, max_length=1000)
+    confirm_out_of_window_override: bool = False
+    override_reason: str | None = Field(default=None, max_length=500)
 
-    @field_validator("reviewer_note")
+    @field_validator("reviewer_note", "override_reason")
     @classmethod
     def strip_optional_note(cls, value: str | None) -> str | None:
         if value is None:

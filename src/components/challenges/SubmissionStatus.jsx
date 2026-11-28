@@ -82,7 +82,8 @@ export function SubmissionStatus({ problem }) {
           <div>
             <p className="text-sm font-extrabold text-[#C8433E]">Submission Rejected</p>
             <p className="mt-1 text-xs font-medium text-[#9F332F]">
-              <strong>Reviewer reason:</strong> {submission.reviewerNote}
+              <strong>Reviewer reason:</strong>{' '}
+              {submission.rejectionReason || submission.reviewerNote || 'No reason provided.'}
             </p>
             {problem.isWindowOpen ? (
               <p className="mt-1.5 inline-flex items-center gap-1 text-xs font-bold text-[#C8433E]">
@@ -112,7 +113,7 @@ export function SubmissionStatus({ problem }) {
                 : "This challenge's submission window has ended."}
             </p>
             <p className="mt-1 text-xs font-medium text-[#9F332F]">
-              Submissions are only accepted between 12:00 AM and 11:59:59 PM IST on the assigned day. You can still solve this problem independently via Practice on LeetCode without affecting Dec&amp;Dash points or streaks.
+              Submissions are only accepted between 12:00 AM and 11:59:59 PM IST on the assigned day. You can still solve this problem independently via Practice on LeetCode without affecting Decade Dash points or streaks.
             </p>
           </div>
         </div>

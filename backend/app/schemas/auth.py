@@ -62,7 +62,12 @@ class StudentRegisterRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: EmailStr) -> str:
-        return str(value).strip().lower()
+        normalized = str(value).strip().lower()
+        if not normalized.endswith("@svce.ac.in"):
+            raise ValueError(
+                "Please use your official @svce.ac.in college email address."
+            )
+        return normalized
 
     @field_validator("reg_no")
     @classmethod

@@ -246,9 +246,15 @@ export default function SubmissionManagement() {
                       <StatusBadge status={sub.status} size="sm" />
                     </td>
                     <td className="px-4 py-3.5 font-extrabold text-[#5741C8] tabular-nums">
-                      {sub.status === SUBMISSION_STATUS.ACCEPTED
-                        ? `+${sub.pointsEarned}`
-                        : `(${sub.expectedDifficultyPoints + sub.expectedTimeBonus} est)`}
+                      {sub.status === SUBMISSION_STATUS.ACCEPTED ? (
+                        `+${sub.pointsEarned ?? 0} pts`
+                      ) : sub.status === SUBMISSION_STATUS.REJECTED ? (
+                        <span className="text-[#C8433E]">0 pts</span>
+                      ) : (
+                        `(${
+                          (sub.expectedDifficultyPoints ?? 0) + (sub.expectedTimeBonus ?? 0)
+                        } est)`
+                      )}
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <button
@@ -350,19 +356,22 @@ export default function SubmissionManagement() {
                   <div className="rounded-xl bg-white p-2">
                     <p className="text-[10px] font-bold text-[#777B98]">Difficulty</p>
                     <p className="font-extrabold text-[#252640]">
-                      +{selectedSub.expectedDifficultyPoints}
+                      +{selectedSub.expectedDifficultyPoints ?? 0}
                     </p>
                   </div>
                   <div className="rounded-xl bg-white p-2">
                     <p className="text-[10px] font-bold text-[#777B98]">Time Bonus</p>
                     <p className="font-extrabold text-[#2F84D6]">
-                      +{selectedSub.expectedTimeBonus}
+                      +{selectedSub.expectedTimeBonus ?? 0}
                     </p>
                   </div>
                   <div className="rounded-xl bg-white p-2">
                     <p className="text-[10px] font-bold text-[#777B98]">Solve Total</p>
                     <p className="font-extrabold text-[#1E8E68]">
-                      +{selectedSub.expectedDifficultyPoints + selectedSub.expectedTimeBonus}
+                      +
+                      {selectedSub.expectedSolveTotal ??
+                        (selectedSub.expectedDifficultyPoints ?? 0) +
+                          (selectedSub.expectedTimeBonus ?? 0)}
                     </p>
                   </div>
                 </div>

@@ -6,7 +6,7 @@ import { ROUTE_META } from '../navigation/navConfig';
 export function TopHeader({ onOpenMobileMenu }) {
   const location = useLocation();
   const meta = ROUTE_META[location.pathname] || {
-    title: 'Dec&Dash',
+    title: 'Decade Dash',
     breadcrumb: 'December 2026',
   };
 
@@ -24,7 +24,7 @@ export function TopHeader({ onOpenMobileMenu }) {
 
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#777B98]">
-            <span>Dec&amp;Dash</span>
+            <span>Decade Dash</span>
             <span>/</span>
             <span className="truncate text-[#7357E8]">{meta.breadcrumb}</span>
           </div>

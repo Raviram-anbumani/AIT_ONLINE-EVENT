@@ -157,7 +157,7 @@ export function AdminLayout() {
   );
   const meta = ADMIN_ROUTE_META[location.pathname] || {
     title: 'Admin Console',
-    breadcrumb: 'Dec&Dash',
+    breadcrumb: 'Decade Dash',
   };
 
   const eventStatusBadge = {

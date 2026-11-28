@@ -7,6 +7,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.config import get_settings
+from app.core.dev_clock import get_dev_clock_status
 from app.core.rbac import AdminRole
 from app.core.time_ist import compute_competition_context, ensure_utc, get_submission_window_bounds
 from app.db.validators import (
@@ -575,11 +577,14 @@ def get_admin_dashboard_summary(
         ).all()
     )
 
+    clock_info = get_dev_clock_status(get_settings())
     return AdminDashboardData(
         competition_name=ctx.competition_name,
         competition_status=ctx.status,  # type: ignore[arg-type]
         current_day=ctx.current_day,
         total_days=ctx.total_days,
+        server_time_ist=ctx.now_local,
+        is_time_simulated=bool(clock_info["active"]),
         total_registered_students=active_students + suspended_students,
         active_students=active_students,
         suspended_students=suspended_students,

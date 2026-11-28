@@ -8,9 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.dev_clock import get_effective_now_utc
 from app.core.rbac import AdminRole, Permission, has_permission
 from app.core.security import decode_access_token
-from app.core.time_ist import get_authoritative_now_utc
 from app.db.session import get_db
 from app.db.types import utcnow
 from app.models.admin import Admin
@@ -22,9 +22,11 @@ student_bearer_scheme = HTTPBearer(auto_error=False, scheme_name="StudentBearerA
 admin_bearer_scheme = HTTPBearer(auto_error=False, scheme_name="AdminBearerAuth")
 
 
-def get_authoritative_now() -> datetime:
-    """Dependency returning current server UTC time (cleanly overridable in tests)."""
-    return get_authoritative_now_utc()
+def get_authoritative_now(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> datetime:
+    """Dependency returning current server UTC time (or isolated dev clock when Super Admin enables it)."""
+    return get_effective_now_utc(settings)
 
 
 def _unauthorized(detail: str = "Authentication credentials are missing or invalid.") -> HTTPException:

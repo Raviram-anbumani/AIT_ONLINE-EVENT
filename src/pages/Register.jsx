@@ -45,6 +45,7 @@ export default function Register() {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const updateField = (field, value) => {
@@ -53,26 +54,27 @@ export default function Register() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
 
     if (form.name.trim().length < 2) {
       setError('Please enter your full name.');
       return;
     }
-    if (!/^[A-Za-z0-9]{5,15}$/.test(form.regNo.trim())) {
-      setError('Enter a valid college registration number (5-15 alphanumeric characters).');
+    if (!/^[A-Za-z0-9]{5,20}$/.test(form.regNo.trim())) {
+      setError('Enter a valid SVCE register number (5–20 alphanumeric characters).');
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      setError('Please enter a valid college email address.');
+    if (!/^[^\s@]+@svce\.ac\.in$/i.test(form.email.trim())) {
+      setError('Please enter your official @svce.ac.in college email address.');
       return;
     }
     if (form.leetcodeUsername.trim().length < 2 || /\s/.test(form.leetcodeUsername.trim())) {
       setError('Enter a valid LeetCode username without spaces.');
       return;
     }
-    if (form.password.length < 6) {
-      setError('Password must be at least 6 characters long.');
+    if (form.password.length < 8) {
+      setError('Password must be at least 8 characters long.');
       return;
     }
     if (form.password !== form.confirmPassword) {
@@ -80,13 +82,15 @@ export default function Register() {
       return;
     }
 
+    setSubmitting(true);
     const result = await register({ ...form, college: 'SVCE' });
+    setSubmitting(false);
     if (!result.ok) {
       setError(result.error);
       return;
     }
 
-    toast.success('Welcome to Dec&Dash! Your student profile is ready.');
+    toast.success('Welcome to Decade Dash! Your student profile is ready.');
     navigate('/dashboard');
   };
 
@@ -112,7 +116,7 @@ export default function Register() {
         <div className="mt-5">
           <h1 className="text-2xl font-extrabold text-[#252640]">Create Student Account</h1>
           <p className="mt-1 text-sm text-[#777B98]">
-            Register with your college details and LeetCode handle to join the challenge.
+            Exclusively for SVCE students. Register with your @svce.ac.in email and LeetCode handle.
           </p>
         </div>
 
@@ -134,7 +138,7 @@ export default function Register() {
                 type="text"
                 value={form.name}
                 onChange={(e) => updateField('name', e.target.value)}
-                placeholder="e.g. Ananya Krishnan"
+                placeholder="Enter your full name"
                 className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2.5 pr-4 pl-10 text-sm outline-none transition focus:border-[#7357E8] focus:bg-white focus:ring-3 focus:ring-[#EEE9FF]"
               />
             </div>
@@ -142,7 +146,7 @@ export default function Register() {
 
           <div>
             <label htmlFor="reg-no" className="mb-1.5 block text-xs font-bold text-[#252640]">
-              College Registration Number
+              Register Number
             </label>
             <div className="relative">
               <IdCard className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#777B98]" />
@@ -151,7 +155,7 @@ export default function Register() {
                 type="text"
                 value={form.regNo}
                 onChange={(e) => updateField('regNo', e.target.value)}
-                placeholder="e.g. 23BIT104"
+                placeholder="e.g. 2127240801073"
                 className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2.5 pr-4 pl-10 text-sm uppercase outline-none transition focus:border-[#7357E8] focus:bg-white focus:ring-3 focus:ring-[#EEE9FF]"
               />
             </div>
@@ -159,7 +163,7 @@ export default function Register() {
 
           <div className="sm:col-span-2">
             <label htmlFor="reg-email" className="mb-1.5 block text-xs font-bold text-[#252640]">
-              College Email
+              College Email Address
             </label>
             <div className="relative">
               <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#777B98]" />
@@ -168,7 +172,7 @@ export default function Register() {
                 type="email"
                 value={form.email}
                 onChange={(e) => updateField('email', e.target.value)}
-                placeholder="ananya.23bit@svce.ac.in"
+                placeholder="2024it0098@svce.ac.in"
                 className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2.5 pr-4 pl-10 text-sm outline-none transition focus:border-[#7357E8] focus:bg-white focus:ring-3 focus:ring-[#EEE9FF]"
               />
             </div>
@@ -227,7 +231,7 @@ export default function Register() {
                 type="text"
                 value={form.leetcodeUsername}
                 onChange={(e) => updateField('leetcodeUsername', e.target.value)}
-                placeholder="e.g. ananya_codes"
+                placeholder="e.g. your_leetcode_handle"
                 className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2.5 pr-4 pl-10 text-sm outline-none transition focus:border-[#7357E8] focus:bg-white focus:ring-3 focus:ring-[#EEE9FF]"
               />
             </div>
@@ -286,14 +290,12 @@ export default function Register() {
           <div className="sm:col-span-2 pt-2">
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 rounded-xl btn-primary-gradient px-5 py-3 text-sm font-bold text-white shadow-md shadow-[#7357E8]/25 transition hover:opacity-95"
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl btn-primary-gradient px-5 py-3 text-sm font-bold text-white shadow-md shadow-[#7357E8]/25 transition hover:opacity-95 disabled:opacity-60"
             >
-              <span>Join Dec&amp;Dash Season</span>
+              <span>{submitting ? 'Creating Account...' : 'Join Decade Dash'}</span>
               <ArrowRight className="h-4 w-4" />
             </button>
-            <p className="mt-3 text-center text-[11px] text-[#777B98]">
-              Demo registration saves locally in your browser. Backend integration will connect to FastAPI + MySQL.
-            </p>
           </div>
         </form>
 

@@ -1,9 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { DEFAULT_COMPETITION_SETTINGS } from '../../data/mockAdminData';
 import { notifyClockUpdated, useCountdown } from '../../hooks/useCountdown';
+
+const DEFAULT_COMPETITION_SETTINGS = {
+  competitionName: 'Decade Dash',
+  tagline: '30 Days. 30 Problems. Endless Progress.',
+  startDate: '2026-12-01',
+  endDate: '2026-12-30',
+  conclusionDate: '2026-12-31',
+  winnerAnnouncementPeriod: 'First week of January 2027 (Jan 4, 2027)',
+  timezone: 'Asia/Kolkata',
+  submissionWindowStart: '00:00',
+  submissionWindowEnd: '23:59',
+  registrationEnabled: true,
+  eventStatus: 'active',
+  allowAdminPointAdjustments: true,
+  leaderboardFrozen: false,
+};
 import { apiRequest } from '../../services/apiClient';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
-import { setDevSimulatedTimeOverride } from '../../utils/dates';
+import { setDevSimulatedTimeOverride, setServerClockSync } from '../../utils/dates';
 import { getDifficultyPoints, SCORING_CONFIG } from '../../utils/scoring';
 import { useAdminAuth } from '../auth/AdminAuthContext';
 
@@ -153,8 +168,17 @@ function mapSubmissionDto(dto) {
     rejectionReason: dto.rejection_reason || null,
     reviewerNote: dto.reviewer_note || null,
     withinWindow: Boolean(dto.within_window),
-    awardedDifficultyPoints: dto.awarded_difficulty_points || 0,
-    awardedTimeBonus: dto.awarded_time_bonus || 0,
+    awardedDifficultyPoints: dto.awarded_difficulty_points ?? 0,
+    awardedTimeBonus: dto.awarded_time_bonus ?? 0,
+    pointsEarned:
+      (dto.awarded_difficulty_points ?? 0) + (dto.awarded_time_bonus ?? 0),
+    expectedDifficultyPoints:
+      dto.expected_difficulty_points ?? dto.awarded_difficulty_points ?? 0,
+    expectedTimeBonus: dto.expected_time_bonus ?? dto.awarded_time_bonus ?? 0,
+    expectedSolveTotal:
+      dto.expected_solve_total ??
+      (dto.expected_difficulty_points ?? dto.awarded_difficulty_points ?? 0) +
+        (dto.expected_time_bonus ?? dto.awarded_time_bonus ?? 0),
   };
 }
 
@@ -294,7 +318,13 @@ export function AdminDataProvider({ children }) {
       if (adjRes?.data?.items) setAdjustments(adjRes.data.items.map(mapAdjustmentDto));
       if (annRes?.data?.items) setAnnouncements(annRes.data.items.map(mapAnnouncementDto));
       if (logsRes?.data?.items) setAuditLogs(logsRes.data.items.map(mapAuditLogDto));
-      if (dashRes?.data) setDashboardSummary(dashRes.data);
+      if (dashRes?.data) {
+        setDashboardSummary(dashRes.data);
+        if (dashRes.data.server_time_ist) {
+          setServerClockSync(dashRes.data.server_time_ist);
+          notifyClockUpdated();
+        }
+      }
     } catch {
       // Transient fetch error handled gracefully
     }
@@ -311,6 +341,21 @@ export function AdminDataProvider({ children }) {
         setDevSimulatedTimeOverride(presetIdOrNull);
         notifyClockUpdated();
         fetchAllAdminData();
+      },
+      setBackendDevClock: async (simulatedIstOrNull) => {
+        try {
+          await apiRequest('/admin/dev-clock', {
+            scope: 'admin',
+            method: 'POST',
+            body: simulatedIstOrNull
+              ? { simulated_ist: simulatedIstOrNull }
+              : { reset: true },
+          });
+          await fetchAllAdminData();
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not update dev clock.' };
+        }
       },
       createProblem: async (payload) => {
         try {
@@ -392,15 +437,20 @@ export function AdminDataProvider({ children }) {
             String(payload.decision).toLowerCase() === 'accepted' ||
             payload.decision === SUBMISSION_STATUS.ACCEPTED;
           if (isAccept) {
+            const isOverride = Boolean(payload.overrideOutOfWindow ?? payload.override);
+            const acceptBody = isOverride
+              ? {
+                  confirm_out_of_window_override: true,
+                  override_reason: payload.overrideReason || payload.reviewerNote || undefined,
+                  reviewer_note: payload.reviewerNote || undefined,
+                }
+              : {
+                  reviewer_note: payload.reviewerNote || undefined,
+                };
             await apiRequest(`/admin/submissions/${submission.id}/accept`, {
               scope: 'admin',
               method: 'POST',
-              body: {
-                reviewer_note: payload.reviewerNote || payload.overrideReason || undefined,
-                confirm_out_of_window_override: Boolean(
-                  payload.overrideOutOfWindow ?? payload.override
-                ),
-              },
+              body: acceptBody,
             });
           } else {
             await apiRequest(`/admin/submissions/${submission.id}/reject`, {
@@ -600,12 +650,19 @@ export function AdminDataProvider({ children }) {
   );
 
   const effectiveCompDay = dashboardSummary?.current_day ?? currentCompDay;
+  const effectiveWindowState = useMemo(() => {
+    if (dashboardSummary?.competition_status === 'upcoming') return 'pre_season';
+    if (dashboardSummary?.competition_status === 'completed') return 'finale';
+    if (dashboardSummary?.competition_status === 'active') return 'open';
+    return windowState;
+  }, [dashboardSummary, windowState]);
 
   const value = useMemo(
     () => ({
       now,
       currentCompDay: effectiveCompDay,
-      windowState,
+      windowState: effectiveWindowState,
+      isTimeSimulated: Boolean(dashboardSummary?.is_time_simulated),
       dailyWindowRemaining,
       competitionRemaining,
       settings,
@@ -622,7 +679,7 @@ export function AdminDataProvider({ children }) {
     [
       now,
       effectiveCompDay,
-      windowState,
+      effectiveWindowState,
       dailyWindowRemaining,
       competitionRemaining,
       settings,

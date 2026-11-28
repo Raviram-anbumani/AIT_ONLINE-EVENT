@@ -122,7 +122,7 @@ export default function PointAdjustments() {
                     type="text"
                     value={studentQuery}
                     onChange={(e) => setStudentQuery(e.target.value)}
-                    placeholder="Type name or reg no (e.g. Raviram or 23BITXXX)"
+                    placeholder="Search student by name or register number..."
                     className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2 pr-3 pl-9 outline-none focus:border-[#7357E8] focus:bg-white"
                   />
                 </div>

@@ -351,3 +351,15 @@ def test_student_me_authenticated_and_unauthenticated(
     assert me_body["data"]["student"]["email"] == "arjun@svce.ac.in"
     assert "$argon2" not in me_res.text
     assert "refresh_token_hash" not in me_res.text
+
+
+def test_student_register_rejects_non_svce_domain(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/auth/student/register",
+        json=_valid_register_payload(
+            email="student@gmail.com",
+            reg_no="2127240801099",
+        ),
+    )
+    assert response.status_code == 422
+    assert "svce.ac.in" in response.text.lower()

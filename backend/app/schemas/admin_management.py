@@ -444,6 +444,8 @@ class AdminDashboardData(BaseModel):
     competition_status: Literal["upcoming", "active", "completed"]
     current_day: int
     total_days: int
+    server_time_ist: datetime
+    is_time_simulated: bool = False
     total_registered_students: int
     active_students: int
     suspended_students: int
