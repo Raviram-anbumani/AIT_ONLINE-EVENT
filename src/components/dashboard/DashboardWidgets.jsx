@@ -3,11 +3,11 @@ import { ArrowRight, CheckCircle2, Clock, Lock, Sparkles, XCircle } from 'lucide
 import { Link } from 'react-router-dom';
 import { useChallenges } from '../../context/ChallengeContext';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
-import { formatISTTimeString } from '../../utils/dates';
+import { formatCalendarCardDate, formatISTTimeString } from '../../utils/dates';
 import { StudentAvatar } from '../common/StudentAvatar';
 
 export function CompetitionProgressCard() {
-  const { calendarEntries, stats } = useChallenges();
+  const { calendarEntries, stats, totalDays } = useChallenges();
   const challengeSlots = calendarEntries.filter((e) => !e.isFinale);
 
   const solved = challengeSlots.filter((e) => e.status === SUBMISSION_STATUS.ACCEPTED).length;
@@ -18,7 +18,8 @@ export function CompetitionProgressCard() {
       e.status === SUBMISSION_STATUS.REJECTED
   ).length;
   const pending = challengeSlots.filter((e) => e.status === SUBMISSION_STATUS.PENDING).length;
-  const pct = Math.round((solved / 30) * 100);
+  const denom = Math.max(1, totalDays || challengeSlots.length || 1);
+  const pct = Math.round((solved / denom) * 100);
 
   return (
     <section className="card-surface rounded-3xl p-6">
@@ -45,7 +46,10 @@ export function CompetitionProgressCard() {
 
       <div className="mt-3 flex items-center justify-between text-xs font-semibold text-[#525573]">
         <span>
-          <strong>{solved}/30</strong> verified solves
+          <strong>
+            {solved}/{denom}
+          </strong>{' '}
+          verified solves
         </span>
         <span>
           Easy {stats.easySolved} • Med {stats.mediumSolved} • Hard {stats.hardSolved}
@@ -83,13 +87,15 @@ const DAY_TILE_STYLES = {
 };
 
 export function DecemberPreviewStrip() {
-  const { calendarEntries } = useChallenges();
+  const { calendarEntries, totalDays } = useChallenges();
 
   return (
     <section className="card-surface rounded-3xl p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-base font-extrabold text-[#252640]">December 2026 Map</h3>
+          <h3 className="text-base font-extrabold text-[#252640]">
+            Competition Map ({totalDays} Days)
+          </h3>
           <p className="mt-0.5 text-xs text-[#777B98]">
             Future challenges stay locked until 12:00 AM IST
           </p>
@@ -104,31 +110,32 @@ export function DecemberPreviewStrip() {
       </div>
 
       <div className="mt-4 grid grid-cols-8 gap-1.5 sm:grid-cols-11">
-        {calendarEntries.map((entry) => (
-          <Link
-            key={entry.day}
-            to="/calendar"
-            title={
-              entry.isLocked
-                ? `Dec ${entry.day}: Locked — Come back tomorrow`
-                : entry.isFinale
-                ? 'Dec 31: Event Conclusion'
-                : `Dec ${entry.day}: ${entry.problem?.title}`
-            }
-            className={`flex h-8 items-center justify-center gap-0.5 rounded-lg border text-xs font-bold transition hover:scale-105 ${
-              DAY_TILE_STYLES[entry.status] || DAY_TILE_STYLES[SUBMISSION_STATUS.LOCKED]
-            }`}
-          >
-            {entry.isLocked ? (
-              <span className="inline-flex items-center gap-0.5">
-                {entry.day}
-                <Lock className="h-2.5 w-2.5 opacity-70" />
-              </span>
-            ) : (
-              entry.day
-            )}
-          </Link>
-        ))}
+        {calendarEntries.map((entry) => {
+          const cardDate = formatCalendarCardDate(entry.date, entry.day);
+          return (
+            <Link
+              key={entry.day}
+              to="/calendar"
+              title={
+                entry.isLocked
+                  ? `Day ${entry.day} (${cardDate}): Locked — Come back tomorrow`
+                  : `Day ${entry.day} (${cardDate}): ${entry.problem?.title || 'Challenge'}`
+              }
+              className={`flex h-8 items-center justify-center gap-0.5 rounded-lg border text-xs font-bold transition hover:scale-105 ${
+                DAY_TILE_STYLES[entry.status] || DAY_TILE_STYLES[SUBMISSION_STATUS.LOCKED]
+              }`}
+            >
+              {entry.isLocked ? (
+                <span className="inline-flex items-center gap-0.5">
+                  {entry.day}
+                  <Lock className="h-2.5 w-2.5 opacity-70" />
+                </span>
+              ) : (
+                entry.day
+              )}
+            </Link>
+          );
+        })}
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-4 text-[11px] font-semibold text-[#777B98]">

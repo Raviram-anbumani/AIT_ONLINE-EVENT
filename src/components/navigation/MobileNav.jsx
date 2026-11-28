@@ -2,15 +2,22 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { LogOut, Menu, Sparkles, X } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useCountdown } from '../../hooks/useCountdown';
-import { formatCountdownClock } from '../../utils/dates';
+import { useChallenges } from '../../context/ChallengeContext';
+import { formatCalendarCardDate, formatCompetitionCountdownText } from '../../utils/dates';
 import { BrandLogo } from '../common/BrandLogo';
 import { StudentAvatar } from '../common/StudentAvatar';
 import { NAV_ITEMS } from './navConfig';
 
 export function MobileDrawer({ open, onClose }) {
   const { user, logout } = useAuth();
-  const { competitionRemaining } = useCountdown();
+  const { competitionInfo, totalDays, competitionCountdown } = useChallenges();
+  const isEnded = Boolean(competitionCountdown?.isEnded || competitionInfo?.status === 'completed');
+  const seasonLabel =
+    competitionInfo?.start_date && competitionInfo?.end_date
+      ? `${formatCalendarCardDate(competitionInfo.start_date)} – ${formatCalendarCardDate(
+          competitionInfo.end_date
+        )}`
+      : `${totalDays || 30}-Day Season`;
 
   return (
     <AnimatePresence>
@@ -45,7 +52,7 @@ export function MobileDrawer({ open, onClose }) {
             <div className="px-4 pt-4">
               <div className="flex items-center gap-2 rounded-xl bg-[#EEE9FF] px-3 py-2 text-xs font-bold text-[#5741C8]">
                 <Sparkles className="h-3.5 w-3.5 text-[#7357E8]" />
-                <span>December 2026 Season</span>
+                <span>{seasonLabel}</span>
               </div>
             </div>
 
@@ -74,10 +81,20 @@ export function MobileDrawer({ open, onClose }) {
 
             <div className="border-t border-[#E9E9F2] p-4 space-y-3">
               <div className="rounded-xl bg-[#F6F7FC] px-3 py-2 text-xs">
-                <span className="font-semibold text-[#777B98]">Competition ends in </span>
-                <span className="font-bold text-[#5741C8] tabular-nums">
-                  {formatCountdownClock(competitionRemaining)}
-                </span>
+                {isEnded ? (
+                  <span className="font-bold text-[#5741C8]">Competition Ended</span>
+                ) : (
+                  <>
+                    <span className="font-semibold text-[#777B98]">
+                      {competitionCountdown?.phase === 'upcoming'
+                        ? 'Competition starts in '
+                        : 'Competition ends in '}
+                    </span>
+                    <span className="font-bold text-[#5741C8] tabular-nums">
+                      {formatCompetitionCountdownText(competitionCountdown)}
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="flex items-center gap-3">

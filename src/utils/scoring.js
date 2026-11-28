@@ -6,7 +6,6 @@
  */
 
 import { getISTParts, isTimestampWithinSubmissionWindow } from './dates';
-import { readStorage, STORAGE_KEYS, writeStorage } from './storage';
 import { extractAcceptedRuns } from './streaks';
 
 export const DEFAULT_TIME_BONUS_INTERVALS = Array.from({ length: 24 }, (_, hour) => {
@@ -107,75 +106,79 @@ export function validateTimeBonusIntervals(intervals) {
   return { ok: true };
 }
 
-export function getActiveScoringConfig() {
-  const saved = readStorage(STORAGE_KEYS.SCORING_CONFIG, null);
-  if (!saved) return DEFAULT_SCORING_CONFIG;
-
-  const easyPoints = Number(saved.easyPoints ?? DEFAULT_SCORING_CONFIG.easyPoints);
-  const mediumPoints = Number(saved.mediumPoints ?? DEFAULT_SCORING_CONFIG.mediumPoints);
-  const hardPoints = Number(saved.hardPoints ?? DEFAULT_SCORING_CONFIG.hardPoints);
-  const loginPoints = Number(saved.loginPoints ?? DEFAULT_SCORING_CONFIG.loginPoints);
-
-  // Non-destructive upgrade if legacy 12-hour noon config was saved without custom interval edits
-  const isLegacyHalfDay =
-    !saved.customIntervalsEdited &&
-    Array.isArray(saved.timeBonusIntervals) &&
-    saved.timeBonusIntervals.length === 12 &&
-    saved.submissionWindowEnd === '12:00';
-
-  const intervals = isLegacyHalfDay
-    ? DEFAULT_TIME_BONUS_INTERVALS
-    : Array.isArray(saved.timeBonusIntervals)
-    ? saved.timeBonusIntervals
-    : DEFAULT_TIME_BONUS_INTERVALS;
-
-  const milestones = Array.isArray(saved.streakMilestones)
-    ? saved.streakMilestones
+export function normalizeScoringConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const easyPoints = Number(src.easyPoints ?? src.easy_points ?? DEFAULT_SCORING_CONFIG.easyPoints);
+  const mediumPoints = Number(src.mediumPoints ?? src.medium_points ?? DEFAULT_SCORING_CONFIG.mediumPoints);
+  const hardPoints = Number(src.hardPoints ?? src.hard_points ?? DEFAULT_SCORING_CONFIG.hardPoints);
+  const loginPoints = Number(src.loginPoints ?? src.login_points ?? DEFAULT_SCORING_CONFIG.loginPoints);
+  const dp = src.difficultyPoints && typeof src.difficultyPoints === 'object' ? src.difficultyPoints : {};
+  const milestones = Array.isArray(src.streakMilestones)
+    ? src.streakMilestones
+    : Array.isArray(src.streak_milestones)
+    ? src.streak_milestones
     : DEFAULT_SCORING_CONFIG.streakMilestones;
+  const intervals = Array.isArray(src.timeBonusIntervals)
+    ? src.timeBonusIntervals
+    : Array.isArray(src.time_bonus_intervals)
+    ? src.time_bonus_intervals
+    : DEFAULT_TIME_BONUS_INTERVALS;
+  const completionEnabled = Boolean(
+    src.completionBonusEnabled ?? src.completion_bonus_enabled ?? src.allProblemsBonus?.enabled ?? false
+  );
+  const completionBonusVal = Number(
+    src.completionBonus ?? src.completion_bonus ?? (completionEnabled ? src.allProblemsBonus?.bonus ?? 0 : 0)
+  );
 
   return {
     ...DEFAULT_SCORING_CONFIG,
-    ...saved,
-    submissionWindowEnd: isLegacyHalfDay
-      ? DEFAULT_SCORING_CONFIG.submissionWindowEnd
-      : saved.submissionWindowEnd || DEFAULT_SCORING_CONFIG.submissionWindowEnd,
-    submissionWindowEndHour: isLegacyHalfDay
-      ? DEFAULT_SCORING_CONFIG.submissionWindowEndHour
-      : saved.submissionWindowEndHour || DEFAULT_SCORING_CONFIG.submissionWindowEndHour,
+    ...src,
     easyPoints,
     mediumPoints,
     hardPoints,
     loginPoints,
+    completionBonus: completionBonusVal,
+    completionBonusEnabled: completionEnabled,
     difficultyPoints: {
-      Easy: easyPoints,
-      Medium: mediumPoints,
-      Hard: hardPoints,
+      Easy: Number(dp.Easy ?? easyPoints),
+      Medium: Number(dp.Medium ?? mediumPoints),
+      Hard: Number(dp.Hard ?? hardPoints),
     },
     timeBonusIntervals: intervals,
+    timeBonusSchedule: intervals,
     streakMilestones: milestones,
+    allProblemsBonus: {
+      enabled: completionEnabled,
+      requiredCount: Number(src.allProblemsBonus?.requiredCount ?? 30),
+      bonus: completionBonusVal,
+      label: src.allProblemsBonus?.label || 'All problems solved',
+    },
   };
 }
 
+export function getActiveScoringConfig() {
+  return normalizeScoringConfig(DEFAULT_SCORING_CONFIG);
+}
+
 export function saveScoringConfig(configUpdates) {
-  const current = getActiveScoringConfig();
-  const next = {
-    ...current,
-    ...configUpdates,
-    customIntervalsEdited: true,
-    difficultyPoints: {
-      Easy: Number(configUpdates.easyPoints ?? current.easyPoints),
-      Medium: Number(configUpdates.mediumPoints ?? current.mediumPoints),
-      Hard: Number(configUpdates.hardPoints ?? current.hardPoints),
-    },
-  };
-  writeStorage(STORAGE_KEYS.SCORING_CONFIG, next);
-  return next;
+  return normalizeScoringConfig({
+    ...DEFAULT_SCORING_CONFIG,
+    ...(configUpdates || {}),
+  });
 }
 
 export const SCORING_CONFIG = DEFAULT_SCORING_CONFIG;
 
-export function getDifficultyPoints(difficulty, config = getActiveScoringConfig()) {
-  return config.difficultyPoints[difficulty] ?? 0;
+export function getDifficultyPoints(difficulty, config = DEFAULT_SCORING_CONFIG) {
+  const cfg = config || DEFAULT_SCORING_CONFIG;
+  const dp = cfg.difficultyPoints;
+  if (dp && dp[difficulty] !== undefined && dp[difficulty] !== null) {
+    return Number(dp[difficulty]) || 0;
+  }
+  if (difficulty === 'Easy') return Number(cfg.easyPoints ?? DEFAULT_SCORING_CONFIG.easyPoints) || 0;
+  if (difficulty === 'Medium') return Number(cfg.mediumPoints ?? DEFAULT_SCORING_CONFIG.mediumPoints) || 0;
+  if (difficulty === 'Hard') return Number(cfg.hardPoints ?? DEFAULT_SCORING_CONFIG.hardPoints) || 0;
+  return 0;
 }
 
 /**
@@ -185,17 +188,18 @@ export function getDifficultyPoints(difficulty, config = getActiveScoringConfig(
 export function calculateTimeBonus(
   submittedAtIso,
   targetDay,
-  config = getActiveScoringConfig()
+  config = DEFAULT_SCORING_CONFIG
 ) {
   if (!submittedAtIso) return 0;
   if (typeof targetDay === 'number' && !isTimestampWithinSubmissionWindow(submittedAtIso, targetDay)) {
     return 0;
   }
 
+  const cfg = normalizeScoringConfig(config);
   const { hour, minute } = getISTParts(new Date(submittedAtIso));
   const totalMinutes = hour * 60 + minute;
 
-  const matched = (config.timeBonusIntervals || []).find((interval) => {
+  const matched = (cfg.timeBonusIntervals || []).find((interval) => {
     const start = timeStringToMinutes(interval.startTime);
     const end = timeStringToMinutes(interval.endTime);
     return start >= 0 && end >= 0 && totalMinutes >= start && totalMinutes <= end;
@@ -209,9 +213,10 @@ export function calculateTimeBonus(
 
 export function calculateStreakMilestonesBreakdown(
   longestStreak,
-  config = getActiveScoringConfig()
+  config = DEFAULT_SCORING_CONFIG
 ) {
-  const awardedMilestones = (config.streakMilestones || []).filter(
+  const cfg = normalizeScoringConfig(config);
+  const awardedMilestones = (cfg.streakMilestones || []).filter(
     (m) => longestStreak >= m.days
   );
   const totalStreakBonus = awardedMilestones.reduce(
@@ -298,7 +303,7 @@ export function calculateScoreBreakdown({
   );
 
   const completionBonus =
-    solvedCount >= config.allProblemsBonus.requiredCount
+    config.allProblemsBonus?.enabled && solvedCount >= (config.allProblemsBonus?.requiredCount ?? 30)
       ? config.allProblemsBonus.bonus
       : 0;
 
@@ -349,7 +354,7 @@ export function calculatePeerTotalPoints(
   const loginPoints = loginDaysCount * config.loginPoints;
   const { totalStreakBonus } = calculateStreakMilestonesBreakdown(longestStreak, config);
   const completionBonus =
-    solvedCount >= config.allProblemsBonus.requiredCount
+    config.allProblemsBonus?.enabled && solvedCount >= (config.allProblemsBonus?.requiredCount ?? 30)
       ? config.allProblemsBonus.bonus
       : 0;
 

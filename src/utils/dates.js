@@ -4,8 +4,6 @@
  * Official daily submission window: 12:00 AM to 11:59:59 PM IST (full 24-hour day: 00:00:00–23:59:59).
  */
 
-import { readStorage, removeStorage, STORAGE_KEYS, writeStorage } from './storage';
-
 export const IST_TIMEZONE = 'Asia/Kolkata';
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -17,14 +15,55 @@ export const SEASON_CONFIG = {
   winnerAnnouncementWindow: 'First week of January 2027 (Jan 4, 2027)',
   totalChallengeDays: 30,
   totalCalendarDays: 31,
-  submissionWindowStart: '00:00:00', // 12:00:00 AM IST
-  submissionWindowEnd: '23:59:59',   // 11:59:59 PM IST
+  submissionWindowStart: '00:00:00',
+  submissionWindowEnd: '23:59:59',
   submissionWindowLabel: '12:00 AM – 11:59:59 PM IST',
   submissionDeadlineLabel: '11:59 PM IST',
 };
 
-let anchorLoadRealMs = Date.now();
 let serverClockSync = null;
+let serverCompetitionRange = {
+  startDate: '2026-12-01',
+  endDate: '2026-12-30',
+  conclusionDate: '2026-12-31',
+  totalDays: 30,
+};
+
+function parseYMD(dateStr, fallback) {
+  if (!dateStr || typeof dateStr !== 'string') return fallback;
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return fallback;
+  return { year: parts[0], month: parts[1], day: parts[2] };
+}
+
+function getDatePartsForCompetitionDay(dayNumber) {
+  const base = parseYMD(serverCompetitionRange.startDate, { year: 2026, month: 12, day: 1 });
+  const d = new Date(Date.UTC(base.year, base.month - 1, base.day + (Number(dayNumber) - 1)));
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth() + 1,
+    day: d.getUTCDate(),
+    iso: d.toISOString().slice(0, 10),
+  };
+}
+
+export function setServerCompetitionDates({ startDate, endDate, conclusionDate } = {}) {
+  const start = startDate || serverCompetitionRange.startDate;
+  const end = endDate || serverCompetitionRange.endDate;
+  const conclusion = conclusionDate || end || serverCompetitionRange.conclusionDate;
+  const sMs = new Date(`${start}T00:00:00Z`).getTime();
+  const eMs = new Date(`${end}T00:00:00Z`).getTime();
+  const totalDays =
+    !Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs >= sMs
+      ? Math.round((eMs - sMs) / 86400000) + 1
+      : 30;
+  serverCompetitionRange = {
+    startDate: start,
+    endDate: end,
+    conclusionDate: conclusion,
+    totalDays,
+  };
+}
 
 export function setServerClockSync(serverIsoString) {
   if (!serverIsoString) {
@@ -40,103 +79,11 @@ export function setServerClockSync(serverIsoString) {
   }
 }
 
-export const DEV_TIME_PRESETS = [
-  {
-    id: 'before_midnight',
-    label: 'Before Start',
-    sublabel: 'Nov 30 • 11:58 PM IST',
-    iso: '2026-11-30T23:58:00+05:30',
-  },
-  {
-    id: 'dec1_midnight',
-    label: 'Dec 1 • 12 AM',
-    sublabel: 'Dec 1 • 12:00 AM IST',
-    iso: '2026-12-01T00:00:00+05:30',
-  },
-  {
-    id: 'morning_8am',
-    label: 'Day 12 • 8 AM',
-    sublabel: 'Dec 12 • 08:00 AM IST',
-    iso: '2026-12-12T08:00:00+05:30',
-  },
-  {
-    id: 'midday_12pm',
-    label: 'Day 12 • 12 PM',
-    sublabel: 'Dec 12 • 12:00 PM IST',
-    iso: '2026-12-12T12:00:00+05:30',
-  },
-  {
-    id: 'evening_6pm',
-    label: 'Day 12 • 6 PM',
-    sublabel: 'Dec 12 • 06:00 PM IST',
-    iso: '2026-12-12T18:00:00+05:30',
-  },
-  {
-    id: 'last_minute_2359',
-    label: 'Day 12 • 11:59 PM',
-    sublabel: 'Dec 12 • 11:59:30 PM IST',
-    iso: '2026-12-12T23:59:30+05:30',
-  },
-  {
-    id: 'next_day_midnight',
-    label: 'Day 13 • 12 AM',
-    sublabel: 'Dec 13 • 12:00 AM IST',
-    iso: '2026-12-13T00:00:00+05:30',
-  },
-  {
-    id: 'future_day18',
-    label: 'Future Day 18',
-    sublabel: 'Dec 18 • 09:00 AM IST',
-    iso: '2026-12-18T09:00:00+05:30',
-  },
-  {
-    id: 'after_event_end',
-    label: 'After Competition',
-    sublabel: 'Jan 2, 2027 • 10:00 AM IST',
-    iso: '2027-01-02T10:00:00+05:30',
-  },
-];
-
-export function getDevSimulatedTimeOverride() {
-  return readStorage(STORAGE_KEYS.DEV_SIMULATED_TIME, null);
-}
-
-export function setDevSimulatedTimeOverride(presetIdOrNull, customIso = null) {
-  anchorLoadRealMs = Date.now();
-  if (!presetIdOrNull) {
-    removeStorage(STORAGE_KEYS.DEV_SIMULATED_TIME);
-    return null;
-  }
-  const preset = DEV_TIME_PRESETS.find((p) => p.id === presetIdOrNull);
-  const iso = customIso || preset?.iso;
-  if (!iso) return null;
-  const payload = {
-    presetId: presetIdOrNull,
-    baseIso: iso,
-    baseMs: new Date(iso).getTime(),
-    setAtRealMs: Date.now(),
-  };
-  writeStorage(STORAGE_KEYS.DEV_SIMULATED_TIME, payload);
-  return payload;
-}
-
-/**
- * Authoritative clock abstraction.
- * Uses simulated developer override if set; otherwise ticks from Dec 12 08:30 AM IST
- * (or real time if current date is inside Dec 1–31, 2026).
- */
 export function getAuthoritativeNow() {
   if (serverClockSync) {
     const elapsed = Math.max(0, Date.now() - serverClockSync.syncedAtRealMs);
     return new Date(serverClockSync.serverMs + elapsed);
   }
-
-  const override = getDevSimulatedTimeOverride();
-  if (override && typeof override.baseMs === 'number') {
-    const elapsed = Math.max(0, Date.now() - (override.setAtRealMs ?? anchorLoadRealMs));
-    return new Date(override.baseMs + elapsed);
-  }
-
   return new Date(Date.now());
 }
 
@@ -166,22 +113,23 @@ export function getISTParts(input = getAuthoritativeNow()) {
 }
 
 /**
- * Returns active December 2026 day (0 if before Dec 1, 1..31 inside Dec 2026).
+ * Returns active competition day relative to synced competition startDate/endDate
+ * (0 if before startDate, 1..totalDays during season, totalDays + 1 if after endDate).
  */
 export function getCompetitionDayFromIST(now = getAuthoritativeNow()) {
   const parts = getISTParts(now);
-  if (parts.year < 2026 || (parts.year === 2026 && parts.month < 12)) {
-    return 0;
-  }
-  if (parts.year > 2026) {
-    return 31;
-  }
-  return Math.min(Math.max(parts.day, 1), 31);
+  const start = parseYMD(serverCompetitionRange.startDate, { year: 2026, month: 12, day: 1 });
+  const startUtc = Date.UTC(start.year, start.month - 1, start.day);
+  const todayUtc = Date.UTC(parts.year, parts.month - 1, parts.day);
+  const diffDays = Math.round((todayUtc - startUtc) / 86400000) + 1;
+  if (diffDays < 1) return 0;
+  if (diffDays > serverCompetitionRange.totalDays) return serverCompetitionRange.totalDays + 1;
+  return diffDays;
 }
 
 export function getActiveChallengeDay(now = getAuthoritativeNow()) {
   const day = getCompetitionDayFromIST(now);
-  return Math.min(Math.max(day, 1), 30);
+  return Math.min(Math.max(day, 1), serverCompetitionRange.totalDays || 30);
 }
 
 function parseWindowTimeToTuple(str, fallbackTuple) {
@@ -192,19 +140,9 @@ function parseWindowTimeToTuple(str, fallbackTuple) {
 }
 
 export function getConfiguredWindowTimes() {
-  const settings = readStorage(STORAGE_KEYS.COMPETITION_SETTINGS, null);
-  // Migrate untouched legacy noon default non-destructively to full-day 23:59:59
-  const isLegacyUntouched =
-    settings && settings.submissionWindowEnd === '12:00' && !settings.customWindowEdited;
-
-  const startStr = settings?.submissionWindowStart || SEASON_CONFIG.submissionWindowStart;
-  const endStr = isLegacyUntouched
-    ? SEASON_CONFIG.submissionWindowEnd
-    : settings?.submissionWindowEnd || SEASON_CONFIG.submissionWindowEnd;
-
   return {
-    startStr: startStr.length === 5 ? `${startStr}:00` : startStr,
-    endStr: endStr === '23:59' ? '23:59:59' : endStr.length === 5 ? `${endStr}:00` : endStr,
+    startStr: SEASON_CONFIG.submissionWindowStart,
+    endStr: SEASON_CONFIG.submissionWindowEnd,
   };
 }
 
@@ -241,32 +179,36 @@ export function getISTDayStartMs(year, month, day) {
  * (default 00:00:00.000 to 23:59:59.999 IST — inclusive of 12:00 AM through 11:59:59 PM).
  */
 export function isTimestampWithinSubmissionWindow(timestampIso, targetDay) {
-  if (!timestampIso || typeof targetDay !== 'number' || targetDay < 1 || targetDay > 30) {
+  const maxDay = serverCompetitionRange.totalDays || 30;
+  if (!timestampIso || typeof targetDay !== 'number' || targetDay < 1 || targetDay > maxDay) {
     return false;
   }
   const tsMs = new Date(timestampIso).getTime();
   if (Number.isNaN(tsMs)) return false;
 
-  const startMs = getISTDayStartMs(2026, 12, targetDay);
-  const endMs = getISTDayEndMs(2026, 12, targetDay);
+  const { year, month, day } = getDatePartsForCompetitionDay(targetDay);
+  const startMs = getISTDayStartMs(year, month, day);
+  const endMs = getISTDayEndMs(year, month, day);
   return tsMs >= startMs && tsMs <= endMs;
 }
 
 /**
  * Returns current submission window state for the authoritative clock:
- * - 'pre_season': Before Dec 1 12:00 AM IST
- * - 'open': Today (1..30) and inside configured window (default full 24h: 00:00:00–23:59:59 IST)
+ * - 'pre_season': Before startDate 12:00 AM IST
+ * - 'open': Today (1..totalDays) and inside configured window (00:00:00–23:59:59 IST)
  * - 'closed': Outside configured window on active day
- * - 'finale': Dec 31 or later
+ * - 'finale': After endDate
  */
 export function getSubmissionWindowState(now = getAuthoritativeNow()) {
   const competitionDay = getCompetitionDayFromIST(now);
+  const maxDay = serverCompetitionRange.totalDays || 30;
   if (competitionDay === 0) return 'pre_season';
-  if (competitionDay >= 31) return 'finale';
+  if (competitionDay > maxDay) return 'finale';
 
+  const { year, month, day } = getDatePartsForCompetitionDay(competitionDay);
   const nowMs = now.getTime();
-  const startMs = getISTDayStartMs(2026, 12, competitionDay);
-  const endMs = getISTDayEndMs(2026, 12, competitionDay);
+  const startMs = getISTDayStartMs(year, month, day);
+  const endMs = getISTDayEndMs(year, month, day);
 
   if (nowMs >= startMs && nowMs <= endMs) {
     return 'open';
@@ -277,14 +219,17 @@ export function getSubmissionWindowState(now = getAuthoritativeNow()) {
 export function getDailyWindowCountdown(now = getAuthoritativeNow()) {
   const parts = getISTParts(now);
   const compDay = getCompetitionDayFromIST(now);
+  const maxDay = serverCompetitionRange.totalDays || 30;
   if (compDay === 0) {
-    const dec1Start = getISTMidnightMs(2026, 12, 1);
-    return splitDuration(Math.max(0, dec1Start - parts.ms));
+    const start = parseYMD(serverCompetitionRange.startDate, { year: 2026, month: 12, day: 1 });
+    const startMs = getISTMidnightMs(start.year, start.month, start.day);
+    return splitDuration(Math.max(0, startMs - parts.ms));
   }
-  if (compDay >= 31) {
+  if (compDay > maxDay) {
     return splitDuration(0);
   }
-  const dayEndMs = getISTDayEndMs(2026, 12, compDay);
+  const { year, month, day } = getDatePartsForCompetitionDay(compDay);
+  const dayEndMs = getISTDayEndMs(year, month, day);
   return splitDuration(Math.max(0, dayEndMs - parts.ms));
 }
 
@@ -294,9 +239,78 @@ export function getNextMidnightUnlockCountdown(now = getAuthoritativeNow()) {
   return splitDuration(Math.max(0, nextMidnightMs - parts.ms));
 }
 
-export function getCompetitionEndRemaining(now = getAuthoritativeNow()) {
-  const end = new Date('2026-12-31T23:59:59+05:30').getTime();
-  return splitDuration(Math.max(0, end - now.getTime()));
+export function getCompetitionCountdownSummary(now = getAuthoritativeNow(), rangeOverride = null) {
+  const startStr = rangeOverride?.startDate ?? serverCompetitionRange.startDate;
+  const endStr = rangeOverride?.endDate ?? serverCompetitionRange.endDate;
+  const startParts = parseYMD(startStr, null);
+  const endParts = parseYMD(endStr, null);
+  if (!startParts || !endParts) {
+    return {
+      phase: 'invalid',
+      label: 'Competition Dates Unavailable',
+      targetDate: null,
+      targetDateFormatted: '—',
+      duration: splitDuration(0),
+      endDuration: splitDuration(0),
+      isEnded: false,
+    };
+  }
+
+  const startMs = getISTMidnightMs(startParts.year, startParts.month, startParts.day);
+  const endIsoDate = `${endParts.year}-${String(endParts.month).padStart(2, '0')}-${String(endParts.day).padStart(2, '0')}`;
+  const endMs = new Date(`${endIsoDate}T23:59:59+05:30`).getTime();
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const nowMs = Number.isNaN(nowDate.getTime()) ? Date.now() : nowDate.getTime();
+  const endRemaining = splitDuration(Math.max(0, endMs - nowMs));
+
+  if (nowMs < startMs) {
+    return {
+      phase: 'upcoming',
+      label: 'Competition Starts In',
+      targetDate: startStr,
+      targetDateFormatted: formatCalendarCardDate(startStr),
+      duration: splitDuration(Math.max(0, startMs - nowMs)),
+      endDuration: endRemaining,
+      isEnded: false,
+    };
+  }
+  if (nowMs <= endMs) {
+    return {
+      phase: 'active',
+      label: 'Competition Ends',
+      targetDate: endStr,
+      targetDateFormatted: formatCalendarCardDate(endStr),
+      duration: endRemaining,
+      endDuration: endRemaining,
+      isEnded: false,
+    };
+  }
+  return {
+    phase: 'ended',
+    label: 'Competition Ended',
+    targetDate: endStr,
+    targetDateFormatted: formatCalendarCardDate(endStr),
+    duration: splitDuration(0),
+    endDuration: splitDuration(0),
+    isEnded: true,
+  };
+}
+
+export function getCompetitionEndRemaining(now = getAuthoritativeNow(), rangeOverride = null) {
+  return getCompetitionCountdownSummary(now, rangeOverride).duration;
+}
+
+export function formatCompetitionCountdownText(summaryOrDuration) {
+  if (summaryOrDuration && typeof summaryOrDuration === 'object' && 'phase' in summaryOrDuration) {
+    if (summaryOrDuration.phase === 'ended' || summaryOrDuration.isEnded) {
+      return 'Competition Ended';
+    }
+    if (summaryOrDuration.phase === 'invalid') {
+      return '—';
+    }
+    return formatCountdownClock(summaryOrDuration.duration);
+  }
+  return formatCountdownClock(summaryOrDuration || splitDuration(0));
 }
 
 export function splitDuration(diffMs) {
@@ -315,22 +329,69 @@ export function splitDuration(diffMs) {
   };
 }
 
-export function getDecDateString(dayNumber) {
-  return `2026-12-${String(dayNumber).padStart(2, '0')}`;
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LONG_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+export function resolveCompetitionCalendarDate(dayNumber, explicitDateStr = null) {
+  if (explicitDateStr && typeof explicitDateStr === 'string') {
+    const parsed = parseYMD(explicitDateStr, null);
+    if (parsed) {
+      return {
+        year: parsed.year,
+        month: parsed.month,
+        day: parsed.day,
+        iso: `${parsed.year}-${String(parsed.month).padStart(2, '0')}-${String(parsed.day).padStart(2, '0')}`,
+      };
+    }
+  }
+  return getDatePartsForCompetitionDay(dayNumber);
 }
 
-export function formatDecDisplayDate(dayNumber, options = { short: false }) {
-  const date = new Date(2026, 11, dayNumber);
-  return date.toLocaleDateString('en-US', {
-    weekday: options.short ? undefined : 'short',
-    month: options.short ? 'short' : 'long',
-    day: 'numeric',
-    year: options.short ? undefined : 'numeric',
-  });
+export function formatCalendarCardDate(dateStrOrDay, fallbackDayNumber = null) {
+  let parts;
+  if (typeof dateStrOrDay === 'string' && dateStrOrDay.includes('-')) {
+    parts = resolveCompetitionCalendarDate(fallbackDayNumber ?? 1, dateStrOrDay);
+  } else {
+    const dayNum = Number(dateStrOrDay ?? fallbackDayNumber ?? 1);
+    parts = resolveCompetitionCalendarDate(Number.isNaN(dayNum) ? 1 : dayNum);
+  }
+  const dd = String(parts.day).padStart(2, '0');
+  const mmm = SHORT_MONTHS[parts.month - 1] || 'Dec';
+  return `${dd} ${mmm} ${parts.year}`;
+}
+
+export function getDecDateString(dayNumber) {
+  return getDatePartsForCompetitionDay(dayNumber).iso;
+}
+
+export function formatDecDisplayDate(dayNumber, options = { short: false }, explicitDateStr = null) {
+  const { year, month, day } = resolveCompetitionCalendarDate(dayNumber, explicitDateStr);
+  if (options.short) {
+    return `${String(day).padStart(2, '0')} ${SHORT_MONTHS[month - 1]} ${year}`;
+  }
+  const weekdayIdx = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const weekday = SHORT_WEEKDAYS[weekdayIdx] || '';
+  const monthName = LONG_MONTHS[month - 1] || '';
+  return `${weekday}, ${monthName} ${day}, ${year}`;
 }
 
 export function getDecemberFirstWeekdayOffset() {
-  return new Date(2026, 11, 1).getDay();
+  const start = parseYMD(serverCompetitionRange.startDate, { year: 2026, month: 12, day: 1 });
+  return new Date(Date.UTC(start.year, start.month - 1, 1)).getUTCDay();
 }
 
 export function formatISTTimeString(isoOrDate) {
@@ -364,6 +425,15 @@ export function formatCountdownClock(duration) {
     return `${duration.days}d ${pad(duration.hours)}h ${pad(duration.minutes)}m`;
   }
   return `${pad(duration.hours)}h ${pad(duration.minutes)}m ${pad(duration.seconds)}s`;
+}
+
+export function getCalendarStartWeekdayOffset(dateStr, fallbackDayNumber = 1) {
+  const parts = resolveCompetitionCalendarDate(fallbackDayNumber, dateStr);
+  return new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+}
+
+export function getMonthFirstWeekdayOffset(dateStr) {
+  return getCalendarStartWeekdayOffset(dateStr, 1);
 }
 
 export const getCurrentEventNow = getAuthoritativeNow;

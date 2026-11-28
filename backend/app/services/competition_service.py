@@ -317,6 +317,7 @@ def get_student_dashboard_summary(
     today_submission_eligible = False
     has_submitted_today = False
     today_daily_login_recorded = False
+    today_daily_login_points: int | None = None
 
     if ctx.status == "active" and 1 <= ctx.current_day <= ctx.total_days:
         today_challenge = db.scalar(
@@ -326,12 +327,15 @@ def get_student_dashboard_summary(
             )
         )
         today_login = db.scalar(
-            select(DailyLogin.id).where(
+            select(DailyLogin).where(
                 DailyLogin.student_id == student.id,
                 DailyLogin.competition_day == ctx.current_day,
             )
         )
         today_daily_login_recorded = today_login is not None
+        today_daily_login_points = (
+            int(today_login.awarded_points) if today_login is not None else None
+        )
 
         if today_challenge is not None:
             today_challenge_available = True
@@ -379,6 +383,7 @@ def get_student_dashboard_summary(
         today_submission_eligible=today_submission_eligible,
         has_submitted_today=has_submitted_today,
         today_daily_login_recorded=today_daily_login_recorded,
+        today_daily_login_points=today_daily_login_points,
     )
 
 

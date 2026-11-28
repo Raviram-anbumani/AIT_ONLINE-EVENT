@@ -12,7 +12,7 @@ class Challenge(Base):
     __tablename__ = "challenges"
     __table_args__ = (
         CheckConstraint(
-            "day_number >= 1 AND day_number <= 30",
+            "day_number >= 1 AND day_number <= 366",
             name="ck_challenges_day_number_range",
         ),
         CheckConstraint(

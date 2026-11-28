@@ -1,12 +1,38 @@
 import { CheckCircle2, Clock } from 'lucide-react';
 import { useChallenges } from '../../context/ChallengeContext';
-import { SCORING_CONFIG } from '../../utils/scoring';
 
 export function LoginRewardIndicator() {
-  const { todayLoginCollected, currentCompDay } = useChallenges();
+  const {
+    todayLoginCollected,
+    todayLoginPoints,
+    currentCompDay,
+    totalDays,
+    scoringConfig,
+    isLoadingData,
+  } = useChallenges();
 
-  if (currentCompDay < 1 || currentCompDay > 30) {
+  const maxDays = Math.max(1, totalDays || 30);
+  if (currentCompDay < 1 || currentCompDay > maxDays) {
     return null;
+  }
+
+  let messageText;
+  if (isLoadingData && !todayLoginCollected) {
+    messageText = 'Checking daily login reward status...';
+  } else if (todayLoginCollected) {
+    if (todayLoginPoints === 0) {
+      messageText =
+        'Daily login recorded — daily login reward is currently disabled (0 points awarded).';
+    } else if (typeof todayLoginPoints === 'number' && todayLoginPoints > 0) {
+      const unit = todayLoginPoints === 1 ? 'point' : 'points';
+      messageText = `Daily login reward collected: +${todayLoginPoints} ${unit}`;
+    } else {
+      messageText = 'Daily login reward collected.';
+    }
+  } else if (scoringConfig?.loginPoints === 0) {
+    messageText = 'Daily login reward is currently disabled (0 points configured).';
+  } else {
+    messageText = 'Log in today to collect your daily participation points.';
   }
 
   return (
@@ -23,11 +49,7 @@ export function LoginRewardIndicator() {
         ) : (
           <Clock className="h-4.5 w-4.5 shrink-0" />
         )}
-        <p className="font-bold">
-          {todayLoginCollected
-            ? `Daily login reward collected: +${SCORING_CONFIG.loginPoints} points`
-            : 'Log in today to collect your daily participation points.'}
-        </p>
+        <p className="font-bold">{messageText}</p>
       </div>
       <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold shadow-2xs">
         Day {currentCompDay}

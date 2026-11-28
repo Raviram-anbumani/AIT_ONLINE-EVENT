@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Calendar, CheckCircle2, Clock, ExternalLink, Sparkles, TimerOff, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
-import { formatDecDisplayDate, formatISTTimeString, SEASON_CONFIG } from '../../utils/dates';
+import { formatCalendarCardDate, formatDecDisplayDate, formatISTTimeString, SEASON_CONFIG } from '../../utils/dates';
 import { LockedChallenge } from '../challenges/LockedChallenge';
 import { DifficultyBadge, StatusBadge } from '../common/StatusBadge';
 import { SubmissionCountdown } from '../common/SubmissionCountdown';
@@ -10,7 +10,8 @@ import { SubmissionCountdown } from '../common/SubmissionCountdown';
 export function ChallengeDetailsModal({ entry, onClose }) {
   if (!entry) return null;
 
-  const { day, isFinale, isLocked, isToday, isWindowOpen, status, problem, submission } = entry;
+  const { day, date, isFinale, isLocked, isToday, isWindowOpen, status, problem, submission } = entry;
+  const formattedDate = formatCalendarCardDate(date, day);
 
   return (
     <AnimatePresence>
@@ -43,14 +44,15 @@ export function ChallengeDetailsModal({ entry, onClose }) {
             <div className="pt-2">
               <LockedChallenge
                 dayNumber={day}
+                dateStr={date}
                 message={
                   isFinale
-                    ? 'Event Finale • December 31, 2026'
+                    ? `Event Finale • ${formattedDate}`
                     : "Challenge locked! Today's problem comes first."
                 }
                 subMessage={
                   isFinale
-                    ? `Decade Dash concludes Dec 31, 2026. Winners announced in ${SEASON_CONFIG.winnerAnnouncementWindow}.`
+                    ? `Decade Dash concludes ${formattedDate}. Winners announced in ${SEASON_CONFIG.winnerAnnouncementWindow}.`
                     : 'Your next challenge is waiting. Come back tomorrow!'
                 }
               />
@@ -59,7 +61,7 @@ export function ChallengeDetailsModal({ entry, onClose }) {
             <div className="space-y-4 pt-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEE9FF] px-3 py-1 text-xs font-bold text-[#5741C8]">
                 <Calendar className="h-3.5 w-3.5" />
-                Day 31 • Event Finale
+                {formattedDate} • Event Finale
               </span>
               <h3 className="text-xl font-extrabold text-[#252640]">{entry.title}</h3>
               <p className="text-sm leading-relaxed text-[#525573]">{entry.summary}</p>
@@ -76,7 +78,7 @@ export function ChallengeDetailsModal({ entry, onClose }) {
                   Challenge Day {day}
                 </span>
                 <span className="text-xs font-semibold text-[#777B98]">
-                  {formatDecDisplayDate(day)}
+                  {formatDecDisplayDate(day, { short: false }, date)}
                 </span>
                 {isToday && (
                   <span className="rounded-full bg-[#7357E8] px-2.5 py-0.5 text-[11px] font-bold text-white">

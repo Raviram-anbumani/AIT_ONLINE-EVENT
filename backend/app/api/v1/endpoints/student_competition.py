@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.dependencies import get_authoritative_now, get_current_student
 from app.db.session import get_db
 from app.models.student import Student
+from app.schemas.admin_management import ScoringConfigItem
 from app.schemas.auth import StudentMeData
 from app.schemas.common import ApiResponse
 from app.schemas.competition import (
@@ -20,6 +21,7 @@ from app.schemas.competition import (
     StudentProfileUpdateRequest,
     TodayChallengeData,
 )
+from app.services.admin_governance_service import get_active_scoring_config_item
 from app.services.competition_service import (
     get_student_calendar,
     get_student_competition_info,
@@ -107,6 +109,19 @@ def student_competition_info(
     return ApiResponse(
         success=True,
         message="Competition information retrieved.",
+        data=data,
+    )
+
+
+@router.get("/scoring-config", response_model=ApiResponse[ScoringConfigItem])
+def student_active_scoring_config(
+    _current_student: Annotated[Student, Depends(get_current_student)],
+    db: Annotated[Session, Depends(get_db)],
+) -> ApiResponse[ScoringConfigItem]:
+    data = get_active_scoring_config_item(db)
+    return ApiResponse(
+        success=True,
+        message="Active scoring configuration retrieved.",
         data=data,
     )
 

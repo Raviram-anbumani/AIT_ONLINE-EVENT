@@ -128,6 +128,7 @@ export async function apiRequest(
     body = undefined,
     auth = true,
     retryOn401 = true,
+    responseType = 'json',
     headers = {},
   } = {}
 ) {
@@ -136,7 +137,7 @@ export async function apiRequest(
     : `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
 
   const reqHeaders = {
-    Accept: 'application/json',
+    Accept: responseType === 'blob' ? '*/*' : 'application/json',
     ...headers,
   };
 
@@ -172,19 +173,24 @@ export async function apiRequest(
         body,
         auth,
         retryOn401: false,
+        responseType,
         headers,
       });
     }
   }
 
-  const json = await res.json().catch(() => null);
   if (!res.ok) {
+    const errJson = await res.json().catch(() => null);
     throw new ApiError(
-      extractErrorMessage(json, `Request failed with status ${res.status}.`),
+      extractErrorMessage(errJson, `Request failed with status ${res.status}.`),
       res.status,
-      json
+      errJson
     );
   }
 
-  return json;
+  if (responseType === 'blob') {
+    return res.blob();
+  }
+
+  return res.json().catch(() => null);
 }

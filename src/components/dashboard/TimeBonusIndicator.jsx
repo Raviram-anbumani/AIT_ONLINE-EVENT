@@ -3,9 +3,9 @@ import { useChallenges } from '../../context/ChallengeContext';
 import { calculateTimeBonus } from '../../utils/scoring';
 
 export function TimeBonusIndicator() {
-  const { now, windowState, stats } = useChallenges();
+  const { now, windowState, stats, scoringConfig } = useChallenges();
   const currentSlotBonus =
-    windowState === 'open' ? calculateTimeBonus(now.toISOString()) : 0;
+    windowState === 'open' ? calculateTimeBonus(now.toISOString(), 1, scoringConfig) : 0;
 
   return (
     <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#C5E3FC] bg-[#E8F4FE]/80 px-4 py-3 text-xs">

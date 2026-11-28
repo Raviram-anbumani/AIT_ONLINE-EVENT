@@ -637,11 +637,28 @@ def test_point_adjustments_audit_logs_and_admin_dashboard_rbac(
                 json={
                     "student_id": student.id,
                     "amount": -5,
-                    "reason": "Club admin disabled",
+                    "reason": "Adjustments disabled",
                 },
             ).status_code
             == 403
         )
+        assert (
+            client.post(
+                "/api/v1/admin/point-adjustments",
+                headers={"Authorization": f"Bearer {super_tok}"},
+                json={
+                    "student_id": student.id,
+                    "amount": -5,
+                    "reason": "Adjustments disabled",
+                },
+            ).status_code
+            == 403
+        )
+
+        # Re-enable allow_admin_point_adjustments -> negative adjustment succeeds
+        comp.allow_admin_point_adjustments = True
+        db_session.commit()
+
         neg_res = client.post(
             "/api/v1/admin/point-adjustments",
             headers={"Authorization": f"Bearer {super_tok}"},

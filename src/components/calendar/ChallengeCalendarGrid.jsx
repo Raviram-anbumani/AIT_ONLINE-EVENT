@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import { CheckCircle2, Clock, Flame, Lock, Sparkles, TimerOff, XCircle } from 'lucide-react';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
-import { getDecemberFirstWeekdayOffset } from '../../utils/dates';
+import { formatCalendarCardDate, getCalendarStartWeekdayOffset } from '../../utils/dates';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -65,7 +65,10 @@ const CELL_STYLES = {
 };
 
 export function ChallengeCalendarGrid({ calendarEntries, onSelectDay }) {
-  const leadingEmptyDays = getDecemberFirstWeekdayOffset();
+  const firstEntry = calendarEntries[0];
+  const leadingEmptyDays = firstEntry
+    ? getCalendarStartWeekdayOffset(firstEntry.date, firstEntry.day)
+    : 0;
 
   return (
     <div>
@@ -81,16 +84,17 @@ export function ChallengeCalendarGrid({ calendarEntries, onSelectDay }) {
         {Array.from({ length: leadingEmptyDays }).map((_, idx) => (
           <div
             key={`empty-${idx}`}
-            className="hidden min-h-[72px] rounded-2xl bg-[#F6F7FC]/40 sm:block sm:min-h-[108px]"
+            className="hidden min-h-[76px] rounded-2xl bg-[#F6F7FC]/40 sm:block sm:min-h-[116px]"
           />
         ))}
         {Array.from({ length: leadingEmptyDays }).map((_, idx) => (
-          <div key={`empty-sm-${idx}`} className="h-16 rounded-xl bg-[#F6F7FC]/40 sm:hidden" />
+          <div key={`empty-sm-${idx}`} className="min-h-[76px] rounded-xl bg-[#F6F7FC]/40 sm:hidden" />
         ))}
 
         {calendarEntries.map((entry) => {
           const style = CELL_STYLES[entry.status] || CELL_STYLES[SUBMISSION_STATUS.LOCKED];
           const Icon = style.icon;
+          const formattedDate = formatCalendarCardDate(entry.date, entry.day);
 
           return (
             <motion.button
@@ -101,40 +105,41 @@ export function ChallengeCalendarGrid({ calendarEntries, onSelectDay }) {
               onClick={() => onSelectDay(entry)}
               aria-label={
                 entry.isLocked
-                  ? `December ${entry.day}: Locked challenge`
-                  : entry.isFinale
-                  ? 'December 31: Event Finale'
-                  : `December ${entry.day}: ${entry.problem?.title}`
+                  ? `Day ${entry.day} (${formattedDate}): Locked challenge`
+                  : `Day ${entry.day} (${formattedDate}): ${entry.problem?.title || 'Challenge'}`
               }
-              className={`group relative flex min-h-[64px] flex-col justify-between rounded-xl border p-2 text-left transition sm:min-h-[108px] sm:rounded-2xl sm:p-3 ${
+              className={`group relative flex min-h-[76px] flex-col justify-between overflow-hidden rounded-xl border p-2 text-left transition sm:min-h-[116px] sm:rounded-2xl sm:p-3 ${
                 style.bg
               } ${style.border} ${
                 entry.isToday ? 'ring-2 ring-[#7357E8] ring-offset-2 ring-offset-white' : ''
               }`}
             >
-              <div className="flex w-full items-center justify-between gap-1">
-                <span className={`text-xs font-extrabold sm:text-sm ${style.text}`}>
-                  {entry.day}
-                </span>
-                <span
-                  className={`flex h-5 w-5 items-center justify-center rounded-full sm:h-6 sm:w-6 ${style.badge}`}
-                >
-                  <Icon className="h-3 w-3" />
-                </span>
+              <div className="w-full">
+                <div className="flex w-full items-center justify-between gap-1">
+                  <span className={`text-xs font-extrabold sm:text-sm ${style.text}`}>
+                    {entry.day}
+                  </span>
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full sm:h-6 sm:w-6 ${style.badge}`}
+                  >
+                    <Icon className="h-3 w-3" />
+                  </span>
+                </div>
+                <p className="mt-1 text-[9px] font-semibold leading-tight text-[#777B98] sm:text-[11px]">
+                  {formattedDate}
+                </p>
               </div>
 
-              <div className="hidden sm:block">
+              <div className="mt-1.5 hidden w-full sm:block">
                 {entry.isLocked ? (
                   <>
                     <p className="text-[11px] font-bold text-[#777B98]">
-                      {entry.isFinale ? 'Season Finale' : 'Locked'}
+                      Locked
                     </p>
                     <p className="mt-0.5 text-[10px] font-medium text-[#777B98]/80">
                       Coming soon
                     </p>
                   </>
-                ) : entry.isFinale ? (
-                  <p className="text-[11px] font-bold text-[#5741C8]">Event Finale</p>
                 ) : (
                   <>
                     <p className={`line-clamp-2 text-[11px] font-bold leading-tight ${style.text}`}>

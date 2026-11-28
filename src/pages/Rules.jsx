@@ -13,24 +13,32 @@ import {
   Trophy,
 } from 'lucide-react';
 import { useState } from 'react';
+import { useChallenges } from '../context/ChallengeContext';
 import { SEASON_CONFIG } from '../utils/dates';
-import { SCORING_CONFIG } from '../utils/scoring';
 
 export default function Rules() {
+  const { scoringConfig, competitionInfo, totalDays } = useChallenges();
   const [openId, setOpenId] = useState('scoring');
+
+  const eventName = competitionInfo?.competition_name || 'Decade Dash';
+  const startDateLabel = competitionInfo?.start_date || SEASON_CONFIG.eventStartDate;
+  const endDateLabel = competitionInfo?.end_date || SEASON_CONFIG.challengeEndDate;
+  const conclusionLabel = competitionInfo?.conclusion_date || SEASON_CONFIG.eventEndDate;
+  const winnerWindow =
+    competitionInfo?.winner_announcement_period || SEASON_CONFIG.winnerAnnouncementWindow;
 
   const sections = [
     {
       id: 'overview',
       title: '1. Event Overview & Confidentiality',
       icon: BookOpen,
-      body: `Decade Dash runs throughout ${SEASON_CONFIG.seasonLabel}. The coding club publishes one curated LeetCode challenge per day from December 1 to December 30 (30 problems), concluding December 31, 2026. Future challenge problems stay strictly confidential until 12:00 AM IST on their scheduled day.`,
+      body: `${eventName} runs from ${startDateLabel} to ${endDateLabel} (${totalDays} competition days). The coding club publishes one curated LeetCode challenge per competition day. Future challenge problems stay strictly confidential until 12:00 AM IST on their scheduled day.`,
     },
     {
       id: 'daily-rules',
       title: '2. Daily Submission Window (12:00 AM – 11:59:59 PM IST)',
       icon: Clock,
-      body: 'Only today’s challenge can be submitted on Decade Dash, covering the full 24-hour competition day from 12:00 AM to 11:59:59 PM Indian Standard Time (Asia/Kolkata). Once the competition day ends at 12:00 AM IST the following day, the previous day closes and missed problems remain accessible via "Practice on LeetCode" for independent learning without awarding points or streaks.',
+      body: `Only today’s challenge can be submitted on ${eventName}, covering the full 24-hour competition day from 12:00 AM to 11:59:59 PM Indian Standard Time (Asia/Kolkata). Once the competition day ends at 12:00 AM IST the following day, the previous day closes and missed problems remain accessible via "Practice on LeetCode" for independent learning without awarding points or streaks.`,
     },
     {
       id: 'submission',
@@ -48,19 +56,19 @@ export default function Rules() {
       id: 'scoring',
       title: '5. Scoring System & Daily Login Points',
       icon: Sparkles,
-      body: `Difficulty points: Easy = ${SCORING_CONFIG.easyPoints}, Medium = ${SCORING_CONFIG.mediumPoints}, Hard = ${SCORING_CONFIG.hardPoints}. Daily login points: +${SCORING_CONFIG.loginPoints} points awarded once per competition day upon first sign-in (retained even if you miss that day's problem!). Completing all ${SCORING_CONFIG.allProblemsBonus.requiredCount} problems awards +${SCORING_CONFIG.allProblemsBonus.bonus} points.`,
+      body: `Difficulty points: Easy = ${scoringConfig.easyPoints}, Medium = ${scoringConfig.mediumPoints}, Hard = ${scoringConfig.hardPoints}. Daily login points: +${scoringConfig.loginPoints} points awarded once per competition day upon first sign-in (retained even if you miss that day's problem!).`,
     },
     {
       id: 'time-bonus',
       title: '6. 24-Hour Solving-Time Bonus Schedule',
       icon: CalendarDays,
-      body: 'Earlier successful submissions earn higher solving-time bonuses based on their original submission timestamp in Asia/Kolkata (IST). Submissions during 12:00–12:59 AM IST earn +24 pts, decreasing progressively by 1 pt per hour across all 24 hours down to +1 pt during 11:00–11:59 PM IST.',
+      body: 'Earlier successful submissions earn higher solving-time bonuses based on their original submission timestamp in Asia/Kolkata (IST). Check the 24-hour schedule above for exact active bonuses.',
     },
     {
       id: 'streaks',
       title: '7. Solving Streak Bonuses',
       icon: Flame,
-      body: `Only accepted submissions submitted within the daily window extend your streak. Missed, pending, or rejected days do not extend streaks, and a missed day resets your current streak to 0 while preserving your longest streak. Milestone bonuses (${SCORING_CONFIG.streakMilestones
+      body: `Only accepted submissions submitted within the daily window extend your streak. Missed, pending, or rejected days do not extend streaks, and a missed day resets your current streak to 0 while preserving your longest streak. Milestone bonuses (${(scoringConfig.streakMilestones || [])
         .map((m) => `${m.days}d = +${m.bonus}`)
         .join(', ')}) are awarded at most once each.`,
     },
@@ -74,11 +82,11 @@ export default function Rules() {
       id: 'winners',
       title: '9. Winner Announcement & Prizes',
       icon: Trophy,
-      body: `After final verification cutoffs conclude on December 31, 2026, official winners will be announced during the ${SEASON_CONFIG.winnerAnnouncementWindow}. Top 3 podium finishers earn trophies, club prizes, and certificates of excellence.`,
+      body: `After final verification cutoffs conclude on ${conclusionLabel}, official winners will be announced during ${winnerWindow}. Top 3 podium finishers earn trophies, club prizes, and certificates of excellence.`,
     },
   ];
 
-  const allHourlySlots = SCORING_CONFIG.timeBonusSchedule;
+  const allHourlySlots = scoringConfig.timeBonusSchedule || scoringConfig.timeBonusIntervals || [];
 
   return (
     <div className="space-y-6">
@@ -100,25 +108,25 @@ export default function Rules() {
           <div className="rounded-2xl border border-[#B9EBD7] bg-white/90 p-4">
             <p className="text-xs font-bold uppercase text-[#1E8E68]">Easy Problem</p>
             <p className="mt-1 text-2xl font-extrabold text-[#252640]">
-              +{SCORING_CONFIG.easyPoints} pts
+              +{scoringConfig.easyPoints} pts
             </p>
           </div>
           <div className="rounded-2xl border border-[#FDE29B] bg-white/90 p-4">
             <p className="text-xs font-bold uppercase text-[#A26E00]">Medium Problem</p>
             <p className="mt-1 text-2xl font-extrabold text-[#252640]">
-              +{SCORING_CONFIG.mediumPoints} pts
+              +{scoringConfig.mediumPoints} pts
             </p>
           </div>
           <div className="rounded-2xl border border-[#FFC7C4] bg-white/90 p-4">
             <p className="text-xs font-bold uppercase text-[#C8433E]">Hard Problem</p>
             <p className="mt-1 text-2xl font-extrabold text-[#252640]">
-              +{SCORING_CONFIG.hardPoints} pts
+              +{scoringConfig.hardPoints} pts
             </p>
           </div>
           <div className="rounded-2xl border border-[#C5E3FC] bg-white/90 p-4">
             <p className="text-xs font-bold uppercase text-[#2F84D6]">Daily Login</p>
             <p className="mt-1 text-2xl font-extrabold text-[#252640]">
-              +{SCORING_CONFIG.loginPoints} / day
+              +{scoringConfig.loginPoints} / day
             </p>
           </div>
         </div>

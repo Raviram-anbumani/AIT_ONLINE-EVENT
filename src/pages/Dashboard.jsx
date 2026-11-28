@@ -77,7 +77,7 @@ export default function Dashboard() {
           <ErrorBoundary title="Points Breakdown Unavailable">
             <PointsBreakdown />
           </ErrorBoundary>
-          <ErrorBoundary title="December Preview Unavailable">
+          <ErrorBoundary title="Competition Map Unavailable">
             <DecemberPreviewStrip />
           </ErrorBoundary>
         </div>

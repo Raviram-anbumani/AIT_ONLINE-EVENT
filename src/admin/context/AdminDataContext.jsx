@@ -1,5 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { notifyClockUpdated, useCountdown } from '../../hooks/useCountdown';
+import { apiRequest } from '../../services/apiClient';
+import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
+import { setServerClockSync, setServerCompetitionDates } from '../../utils/dates';
+import { getDifficultyPoints, normalizeScoringConfig, SCORING_CONFIG } from '../../utils/scoring';
+import { useAdminAuth } from '../auth/AdminAuthContext';
 
 const DEFAULT_COMPETITION_SETTINGS = {
   competitionName: 'Decade Dash',
@@ -16,13 +21,16 @@ const DEFAULT_COMPETITION_SETTINGS = {
   allowAdminPointAdjustments: true,
   leaderboardFrozen: false,
 };
-import { apiRequest } from '../../services/apiClient';
-import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
-import { setDevSimulatedTimeOverride, setServerClockSync } from '../../utils/dates';
-import { getDifficultyPoints, SCORING_CONFIG } from '../../utils/scoring';
-import { useAdminAuth } from '../auth/AdminAuthContext';
 
 const AdminDataContext = createContext(null);
+
+function computeTotalDays(startDateStr, endDateStr) {
+  if (!startDateStr || !endDateStr) return 30;
+  const s = new Date(`${startDateStr}T00:00:00Z`);
+  const e = new Date(`${endDateStr}T00:00:00Z`);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return 30;
+  return Math.max(1, Math.round((e.getTime() - s.getTime()) / 86400000) + 1);
+}
 
 function mapSettingsDto(dto) {
   if (!dto) return DEFAULT_COMPETITION_SETTINGS;
@@ -32,6 +40,7 @@ function mapSettingsDto(dto) {
     startDate: dto.start_date,
     endDate: dto.end_date,
     conclusionDate: dto.conclusion_date,
+    totalDays: dto.total_days ?? computeTotalDays(dto.start_date, dto.end_date),
     winnerAnnouncementPeriod: dto.winner_announcement_period,
     timezone: dto.timezone || 'Asia/Kolkata',
     submissionWindowStart: dto.submission_window_start?.slice(0, 5) || '00:00',
@@ -44,18 +53,18 @@ function mapSettingsDto(dto) {
 }
 
 function mapScoringDto(dto) {
-  if (!dto) return SCORING_CONFIG;
-  return {
+  if (!dto) return normalizeScoringConfig(SCORING_CONFIG);
+  return normalizeScoringConfig({
     version: dto.version,
     easyPoints: dto.easy_points,
     mediumPoints: dto.medium_points,
     hardPoints: dto.hard_points,
     loginPoints: dto.login_points,
-    completionBonus: dto.completion_bonus,
+    completionBonus: dto.completion_bonus ?? 0,
     completionBonusEnabled: Boolean(dto.completion_bonus_enabled),
     streakMilestones: dto.streak_milestones || [],
     timeBonusIntervals: dto.time_bonus_intervals || [],
-  };
+  });
 }
 
 function computeChallengeDateStr(startDateStr, dayNumber) {
@@ -64,7 +73,7 @@ function computeChallengeDateStr(startDateStr, dayNumber) {
   return base.toISOString().slice(0, 10);
 }
 
-function mapChallengeDto(dto, currentCompDay, subsByDay) {
+function mapChallengeDto(dto, currentCompDay, subsByDay, scoringCfg = SCORING_CONFIG) {
   const day = dto.day_number;
   let uiStatus = dto.schedule_status === 'draft' ? 'draft' : 'scheduled';
   if (dto.schedule_status !== 'draft') {
@@ -84,7 +93,7 @@ function mapChallengeDto(dto, currentCompDay, subsByDay) {
     slug: dto.slug,
     leetcodeUrl: dto.leetcode_url,
     difficulty: dto.difficulty,
-    points: getDifficultyPoints(dto.difficulty),
+    points: getDifficultyPoints(dto.difficulty, scoringCfg),
     topic: dto.topic,
     estimatedTime: dto.estimated_time,
     summary: dto.description,
@@ -101,7 +110,14 @@ function mapChallengeDto(dto, currentCompDay, subsByDay) {
   };
 }
 
-function buildFullSchedule(challengeItems, submissionItems, currentCompDay, startDateStr) {
+function buildFullSchedule(
+  challengeItems,
+  submissionItems,
+  currentCompDay,
+  startDateStr,
+  totalDays = 30,
+  scoringCfg = SCORING_CONFIG
+) {
   const byDay = new Map(challengeItems.map((c) => [c.day_number, c]));
   const subsByDay = new Map();
   for (const s of submissionItems) {
@@ -110,10 +126,11 @@ function buildFullSchedule(challengeItems, submissionItems, currentCompDay, star
     subsByDay.set(s.day, arr);
   }
   const slots = [];
-  for (let day = 1; day <= 30; day += 1) {
+  const count = Math.max(1, Number(totalDays) || 30);
+  for (let day = 1; day <= count; day += 1) {
     const existing = byDay.get(day);
     if (existing) {
-      slots.push(mapChallengeDto(existing, currentCompDay, subsByDay));
+      slots.push(mapChallengeDto(existing, currentCompDay, subsByDay, scoringCfg));
     } else {
       slots.push({
         id: null,
@@ -126,7 +143,7 @@ function buildFullSchedule(challengeItems, submissionItems, currentCompDay, star
         slug: '',
         leetcodeUrl: '',
         difficulty: 'Medium',
-        points: 20,
+        points: getDifficultyPoints('Medium', scoringCfg),
         topic: '',
         estimatedTime: '25 min',
         summary: '',
@@ -182,18 +199,24 @@ function mapSubmissionDto(dto) {
   };
 }
 
-function mapLeaderboardStudentDto(dto) {
+function mapLeaderboardStudentDto(dto, studentInfo = null, subStats = null) {
+  const acceptedCount = subStats?.accepted ?? studentInfo?.accepted_challenges_count ?? dto.solved_count ?? 0;
+  const pendingCount = subStats?.pending ?? 0;
+  const missedCount = subStats?.missed ?? 0;
   return {
     id: dto.student_id,
     rank: dto.rank,
     name: dto.name,
+    email: studentInfo?.email || '',
     regNo: dto.reg_no,
-    college: dto.college || 'SVCE',
+    college: studentInfo?.college || dto.college || 'SVCE',
     department: dto.department,
     year: dto.year,
     leetcodeUsername: dto.leetcode_username || '',
     avatarColor: dto.avatar_color || '#7357E8',
-    accountStatus: dto.account_status || 'active',
+    accountStatus: studentInfo?.account_status || dto.account_status || 'active',
+    registeredAt: studentInfo?.created_at || null,
+    lastLoginAt: studentInfo?.last_login_at || null,
     points: dto.total_points,
     difficultyPoints: dto.difficulty_points,
     loginPoints: dto.daily_login_points,
@@ -202,6 +225,9 @@ function mapLeaderboardStudentDto(dto) {
     completionBonus: dto.completion_bonus_points,
     manualAdjustmentPoints: dto.adjustment_points,
     solvedCount: dto.solved_count,
+    acceptedCount,
+    pendingCount,
+    missedCount,
     currentStreak: dto.current_streak,
     longestStreak: dto.longest_streak,
     earliestAcceptedAt: dto.earliest_accepted_at,
@@ -256,8 +282,14 @@ function mapAuditLogDto(dto) {
 
 export function AdminDataProvider({ children }) {
   const { adminUser } = useAdminAuth();
-  const { now, currentCompDay, windowState, dailyWindowRemaining, competitionRemaining } =
-    useCountdown();
+  const {
+    now,
+    currentCompDay,
+    windowState,
+    dailyWindowRemaining,
+    competitionCountdown,
+    competitionRemaining,
+  } = useCountdown();
 
   const [settings, setSettings] = useState(DEFAULT_COMPETITION_SETTINGS);
   const [scoringConfig, setScoringConfig] = useState(SCORING_CONFIG);
@@ -268,9 +300,11 @@ export function AdminDataProvider({ children }) {
   const [announcements, setAnnouncements] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [dashboardSummary, setDashboardSummary] = useState(null);
+  const [dataError, setDataError] = useState(null);
 
   const fetchAllAdminData = useCallback(async () => {
     if (!adminUser) return;
+    setDataError(null);
     try {
       const [
         settingsRes,
@@ -278,6 +312,7 @@ export function AdminDataProvider({ children }) {
         challengesRes,
         subsRes,
         lbRes,
+        studentsRes,
         adjRes,
         annRes,
         logsRes,
@@ -285,9 +320,10 @@ export function AdminDataProvider({ children }) {
       ] = await Promise.all([
         apiRequest('/admin/settings', { scope: 'admin' }),
         apiRequest('/admin/scoring-config', { scope: 'admin' }),
-        apiRequest('/admin/challenges?page=1&page_size=50', { scope: 'admin' }),
+        apiRequest('/admin/challenges?page=1&page_size=100', { scope: 'admin' }),
         apiRequest('/admin/submissions?page=1&page_size=100', { scope: 'admin' }),
         apiRequest('/admin/leaderboard?page=1&page_size=100', { scope: 'admin' }),
+        apiRequest('/admin/students?page=1&page_size=100', { scope: 'admin' }),
         apiRequest('/admin/point-adjustments?page=1&page_size=100', { scope: 'admin' }),
         apiRequest('/admin/announcements?page=1&page_size=50', { scope: 'admin' }),
         apiRequest('/admin/audit-logs?page=1&page_size=100', { scope: 'admin' }),
@@ -297,24 +333,62 @@ export function AdminDataProvider({ children }) {
       const mappedSettings = settingsRes?.data
         ? mapSettingsDto(settingsRes.data)
         : DEFAULT_COMPETITION_SETTINGS;
-      if (settingsRes?.data) setSettings(mappedSettings);
-      if (scoringRes?.data) setScoringConfig(mapScoringDto(scoringRes.data));
+      if (settingsRes?.data) {
+        setSettings(mappedSettings);
+        setServerCompetitionDates({
+          startDate: mappedSettings.startDate,
+          endDate: mappedSettings.endDate,
+          conclusionDate: mappedSettings.conclusionDate,
+        });
+        notifyClockUpdated();
+      }
+      const mappedScoring = scoringRes?.data ? mapScoringDto(scoringRes.data) : SCORING_CONFIG;
+      if (scoringRes?.data) setScoringConfig(mappedScoring);
       const mappedSubs = subsRes?.data?.items
         ? subsRes.data.items.map(mapSubmissionDto)
         : [];
       if (subsRes?.data?.items) setSubmissions(mappedSubs);
       const effDay = dashRes?.data?.current_day ?? currentCompDay;
+      const effTotalDays =
+        dashRes?.data?.total_days ??
+        mappedSettings.totalDays ??
+        computeTotalDays(mappedSettings.startDate, mappedSettings.endDate);
       if (challengesRes?.data?.items) {
         setSchedule(
           buildFullSchedule(
             challengesRes.data.items,
             mappedSubs,
             effDay,
-            mappedSettings.startDate
+            mappedSettings.startDate,
+            effTotalDays,
+            mappedScoring
           )
         );
       }
-      if (lbRes?.data?.items) setStudents(lbRes.data.items.map(mapLeaderboardStudentDto));
+      if (lbRes?.data?.items) {
+        const stuInfoById = new Map(
+          (studentsRes?.data?.items || []).map((s) => [s.id, s])
+        );
+        const subStatsByStu = new Map();
+        const elapsedDays = Math.min(Math.max(effDay || 0, 0), effTotalDays);
+        for (const sub of mappedSubs) {
+          const cur = subStatsByStu.get(sub.studentId) || { accepted: 0, pending: 0, rejected: 0 };
+          if (sub.status === SUBMISSION_STATUS.ACCEPTED) cur.accepted += 1;
+          else if (sub.status === SUBMISSION_STATUS.PENDING) cur.pending += 1;
+          else if (sub.status === SUBMISSION_STATUS.REJECTED) cur.rejected += 1;
+          subStatsByStu.set(sub.studentId, cur);
+        }
+        setStudents(
+          lbRes.data.items.map((dto) => {
+            const counts = subStatsByStu.get(dto.student_id) || { accepted: 0, pending: 0, rejected: 0 };
+            const missed = Math.max(0, elapsedDays - counts.accepted - counts.pending);
+            return mapLeaderboardStudentDto(dto, stuInfoById.get(dto.student_id) || null, {
+              ...counts,
+              missed,
+            });
+          })
+        );
+      }
       if (adjRes?.data?.items) setAdjustments(adjRes.data.items.map(mapAdjustmentDto));
       if (annRes?.data?.items) setAnnouncements(annRes.data.items.map(mapAnnouncementDto));
       if (logsRes?.data?.items) setAuditLogs(logsRes.data.items.map(mapAuditLogDto));
@@ -325,8 +399,8 @@ export function AdminDataProvider({ children }) {
           notifyClockUpdated();
         }
       }
-    } catch {
-      // Transient fetch error handled gracefully
+    } catch (err) {
+      setDataError(err?.message || 'Unable to refresh admin data from server.');
     }
   }, [adminUser]);
 
@@ -334,29 +408,27 @@ export function AdminDataProvider({ children }) {
     fetchAllAdminData();
   }, [fetchAllAdminData]);
 
+  useEffect(() => {
+    if (!adminUser) return undefined;
+    let lastSyncAt = 0;
+    const syncOnFocus = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const ts = Date.now();
+      if (ts - lastSyncAt < 3000) return;
+      lastSyncAt = ts;
+      fetchAllAdminData();
+    };
+    window.addEventListener('focus', syncOnFocus);
+    document.addEventListener('visibilitychange', syncOnFocus);
+    return () => {
+      window.removeEventListener('focus', syncOnFocus);
+      document.removeEventListener('visibilitychange', syncOnFocus);
+    };
+  }, [adminUser, fetchAllAdminData]);
+
   const actions = useMemo(
     () => ({
       refresh: fetchAllAdminData,
-      setSimulatedPreset: (presetIdOrNull) => {
-        setDevSimulatedTimeOverride(presetIdOrNull);
-        notifyClockUpdated();
-        fetchAllAdminData();
-      },
-      setBackendDevClock: async (simulatedIstOrNull) => {
-        try {
-          await apiRequest('/admin/dev-clock', {
-            scope: 'admin',
-            method: 'POST',
-            body: simulatedIstOrNull
-              ? { simulated_ist: simulatedIstOrNull }
-              : { reset: true },
-          });
-          await fetchAllAdminData();
-          return { ok: true };
-        } catch (err) {
-          return { ok: false, error: err?.message || 'Could not update dev clock.' };
-        }
-      },
       createProblem: async (payload) => {
         try {
           const dayNum = Number(payload.day);
@@ -431,6 +503,59 @@ export function AdminDataProvider({ children }) {
           return { ok: false, error: err?.message || 'Could not delete challenge.' };
         }
       },
+      downloadExcelTemplate: async () => {
+        try {
+          const blob = await apiRequest('/admin/challenges/excel-template', {
+            scope: 'admin',
+            responseType: 'blob',
+          });
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'decade_dash_problems_template.xlsx';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.URL.revokeObjectURL(url);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not download Excel template.' };
+        }
+      },
+      previewExcelBulkUpload: async (file) => {
+        try {
+          const formData = new FormData();
+          formData.append('file', file);
+          const res = await apiRequest('/admin/challenges/bulk-upload/preview', {
+            scope: 'admin',
+            method: 'POST',
+            body: formData,
+          });
+          return { ok: true, preview: res?.data };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not preview Excel upload.' };
+        }
+      },
+      commitExcelBulkUpload: async (
+        file,
+        { conflictMode = 'cancel', skipInvalidRows = false } = {}
+      ) => {
+        try {
+          const formData = new FormData();
+          formData.append('file', file);
+          formData.append('conflict_mode', conflictMode);
+          formData.append('skip_invalid_rows', String(Boolean(skipInvalidRows)));
+          const res = await apiRequest('/admin/challenges/bulk-upload/commit', {
+            scope: 'admin',
+            method: 'POST',
+            body: formData,
+          });
+          await fetchAllAdminData();
+          return { ok: true, result: res?.data };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not import Excel challenges.' };
+        }
+      },
       reviewSubmission: async (submission, payload) => {
         try {
           const isAccept =
@@ -482,7 +607,18 @@ export function AdminDataProvider({ children }) {
           return { ok: false, error: err?.message || 'Could not update student status.' };
         }
       },
-      updateScoring: async (nextConfig) => {
+      previewScoringRecalculation: async () => {
+        try {
+          const res = await apiRequest('/admin/scoring-config/recalculate/preview', {
+            scope: 'admin',
+            method: 'POST',
+          });
+          return { ok: true, preview: res?.data };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not preview scoring recalculation.' };
+        }
+      },
+      updateScoring: async (nextConfig, applyMode = 'future', reason = '') => {
         try {
           const cleanMilestones = (nextConfig.streakMilestones || []).map((m) => ({
             days: Number(m.days),
@@ -504,7 +640,7 @@ export function AdminDataProvider({ children }) {
               medium_points: Number(nextConfig.mediumPoints),
               hard_points: Number(nextConfig.hardPoints),
               login_points: Number(nextConfig.loginPoints),
-              completion_bonus: Number(nextConfig.completionBonus ?? 50),
+              completion_bonus: Number(nextConfig.completionBonus ?? 0),
               completion_bonus_enabled: Boolean(nextConfig.completionBonusEnabled),
               streak_milestones: cleanMilestones,
               time_bonus_intervals: cleanIntervals,
@@ -515,6 +651,16 @@ export function AdminDataProvider({ children }) {
             await apiRequest(`/admin/scoring-config/${version}/activate`, {
               scope: 'admin',
               method: 'POST',
+            });
+          }
+          if (applyMode === 'recalculate') {
+            await apiRequest('/admin/scoring-config/recalculate', {
+              scope: 'admin',
+              method: 'POST',
+              body: {
+                confirm: true,
+                reason: reason || `Recalculated existing submissions under scoring v${version}.`,
+              },
             });
           }
           await fetchAllAdminData();
@@ -602,27 +748,44 @@ export function AdminDataProvider({ children }) {
           return { ok: false, error: err?.message || 'Could not delete announcement.' };
         }
       },
+      previewDateChange: async (startDate, endDate) => {
+        try {
+          const res = await apiRequest('/admin/settings/preview-date-change', {
+            scope: 'admin',
+            method: 'POST',
+            body: { start_date: startDate, end_date: endDate },
+          });
+          return { ok: true, preview: res?.data };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not preview date change.' };
+        }
+      },
       updateSettings: async (patch, summaryNote) => {
         try {
           const res = await apiRequest('/admin/settings', {
             scope: 'admin',
             method: 'PATCH',
             body: {
-              competition_name: patch.competitionName,
-              tagline: patch.tagline,
               start_date: patch.startDate,
               end_date: patch.endDate,
-              conclusion_date: patch.conclusionDate,
+              conclusion_date: patch.confirmDateChange ? undefined : patch.conclusionDate,
               winner_announcement_period: patch.winnerAnnouncementPeriod,
               registration_enabled: patch.registrationEnabled,
               event_status: patch.eventStatus,
               allow_admin_point_adjustments: patch.allowAdminPointAdjustments,
               leaderboard_frozen: patch.leaderboardFrozen,
-              reason: summaryNote || undefined,
+              confirm_date_change: Boolean(patch.confirmDateChange),
+              reason: summaryNote || patch.reason || undefined,
             },
           });
           const mapped = mapSettingsDto(res?.data);
           setSettings(mapped);
+          setServerCompetitionDates({
+            startDate: mapped.startDate,
+            endDate: mapped.endDate,
+            conclusionDate: mapped.conclusionDate,
+          });
+          notifyClockUpdated();
           await fetchAllAdminData();
           return { ok: true, settings: mapped };
         } catch (err) {
@@ -650,6 +813,10 @@ export function AdminDataProvider({ children }) {
   );
 
   const effectiveCompDay = dashboardSummary?.current_day ?? currentCompDay;
+  const effectiveTotalDays =
+    dashboardSummary?.total_days ??
+    settings.totalDays ??
+    computeTotalDays(settings.startDate, settings.endDate);
   const effectiveWindowState = useMemo(() => {
     if (dashboardSummary?.competition_status === 'upcoming') return 'pre_season';
     if (dashboardSummary?.competition_status === 'completed') return 'finale';
@@ -661,9 +828,11 @@ export function AdminDataProvider({ children }) {
     () => ({
       now,
       currentCompDay: effectiveCompDay,
+      totalDays: effectiveTotalDays,
       windowState: effectiveWindowState,
       isTimeSimulated: Boolean(dashboardSummary?.is_time_simulated),
       dailyWindowRemaining,
+      competitionCountdown,
       competitionRemaining,
       settings,
       scoringConfig,
@@ -674,13 +843,16 @@ export function AdminDataProvider({ children }) {
       announcements,
       auditLogs,
       dashboardSummary,
+      dataError,
       ...actions,
     }),
     [
       now,
       effectiveCompDay,
+      effectiveTotalDays,
       effectiveWindowState,
       dailyWindowRemaining,
+      competitionCountdown,
       competitionRemaining,
       settings,
       scoringConfig,
@@ -691,6 +863,7 @@ export function AdminDataProvider({ children }) {
       announcements,
       auditLogs,
       dashboardSummary,
+      dataError,
       actions,
     ]
   );

@@ -1,8 +1,9 @@
 import { Lock, Sparkles } from 'lucide-react';
-import { formatDecDisplayDate } from '../../utils/dates';
+import { formatCalendarCardDate } from '../../utils/dates';
 
 export function LockedChallenge({
   dayNumber,
+  dateStr = null,
   message = 'Challenge locked! Today’s problem comes first.',
   subMessage = 'Your next challenge is waiting. Come back tomorrow!',
 }) {
@@ -17,7 +18,7 @@ export function LockedChallenge({
 
       {dayNumber && (
         <span className="mt-4 rounded-full bg-white px-3 py-1 text-xs font-extrabold text-[#5741C8] border border-[#E9E9F2]">
-          December {dayNumber}, 2026 • {formatDecDisplayDate(dayNumber, { short: true })}
+          Day {dayNumber} • {formatCalendarCardDate(dateStr, dayNumber)}
         </span>
       )}
 

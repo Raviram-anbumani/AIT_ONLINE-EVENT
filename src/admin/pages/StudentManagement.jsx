@@ -20,7 +20,7 @@ const PAGE_SIZE = 20;
 
 export default function StudentManagement() {
   const { adminUser } = useAdminAuth();
-  const { students, settings, currentCompDay, toggleStudentStatus } = useAdminData();
+  const { students, settings, currentCompDay, totalDays, toggleStudentStatus } = useAdminData();
 
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('All');
@@ -227,7 +227,7 @@ export default function StudentManagement() {
                     {stu.points}
                   </td>
                   <td className="px-4 py-3.5 font-bold text-[#1E8E68] tabular-nums">
-                    {stu.solvedCount}/30
+                    {stu.solvedCount}/{totalDays}
                   </td>
                   <td className="px-4 py-3.5">
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF5D9] px-2 py-0.5 text-[11px] font-bold text-[#A26E00]">
@@ -390,7 +390,7 @@ export default function StudentManagement() {
               {/* Participation History Strip */}
               <div className="mt-5">
                 <p className="text-xs font-extrabold text-[#252640]">
-                  Participation History (Days 1–{Math.min(Math.max(currentCompDay, 1), 30)})
+                  Participation History (Days 1–{Math.min(Math.max(currentCompDay, 1), totalDays)})
                 </p>
                 {selectedStudent.dailyLedger?.length > 0 ? (
                   <div className="mt-2.5 grid max-h-40 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 text-[11px]">

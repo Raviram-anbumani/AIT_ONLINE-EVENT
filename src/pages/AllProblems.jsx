@@ -147,11 +147,14 @@ export default function AllProblems() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#F0F1FA] px-2.5 py-1 text-xs font-extrabold text-[#5741C8]">
-                    Day {problem.day} • {formatDecDisplayDate(problem.day, { short: true })}
+                    Day {problem.day} •{' '}
+                    {problem.challengeDate
+                      ? problem.challengeDate
+                      : formatDecDisplayDate(problem.day, { short: true })}
                   </span>
                   {isAccepted ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#E5F8F0] px-2.5 py-0.5 text-[11px] font-extrabold text-[#1E8E68]">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Verified (+{problem.earnedPoints})
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Verified (+{Number(problem.earnedPoints ?? 0)})
                     </span>
                   ) : (
                     <StatusBadge status={problem.status} size="sm" />
@@ -159,7 +162,8 @@ export default function AllProblems() {
                 </div>
 
                 <h3 className="mt-3.5 text-base font-extrabold text-[#252640]">
-                  #{problem.leetcodeNumber}. {problem.title}
+                  {problem.leetcodeNumber ? `#${problem.leetcodeNumber}. ` : ''}
+                  {problem.title}
                 </h3>
                 <p className="mt-1 text-xs font-semibold text-[#777B98]">{problem.topic}</p>
 

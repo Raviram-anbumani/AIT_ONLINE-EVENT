@@ -3,9 +3,10 @@ import {
   AlertTriangle,
   Calendar,
   CheckCircle2,
-  Database,
+  Download,
   Edit3,
   ExternalLink,
+  FileSpreadsheet,
   FileWarning,
   Lock,
   Plus,
@@ -20,6 +21,7 @@ import { DifficultyBadge } from '../../components/common/StatusBadge';
 import { formatDecDisplayDate, getDecDateString } from '../../utils/dates';
 import { hasPermission, PERMISSIONS } from '../../utils/permissions';
 import { useAdminAuth } from '../auth/AdminAuthContext';
+import { ExcelBulkUploadModal } from '../components/ExcelBulkUploadModal';
 import { useAdminData } from '../context/AdminDataContext';
 
 const SCHEDULE_STATUS_BADGE = {
@@ -35,18 +37,22 @@ export default function ProblemManagement() {
   const { adminUser } = useAdminAuth();
   const {
     currentCompDay,
+    totalDays,
     settings,
     schedule,
     createProblem,
     editProblem,
     deleteProblem,
-    populateSchedule,
+    downloadExcelTemplate,
+    previewExcelBulkUpload,
+    commitExcelBulkUpload,
   } = useAdminData();
 
   const [viewMode, setViewMode] = useState('table'); // 'table' | 'calendar'
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [modalState, setModalState] = useState(null); // { mode: 'create' | 'edit' | 'override', dayItem }
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
 
   const canOverride = hasPermission(adminUser, PERMISSIONS.OVERRIDE_PUBLISHED_PROBLEM, settings);
 
@@ -76,11 +82,6 @@ export default function ProblemManagement() {
     });
   }, [schedule, statusFilter, search]);
 
-  const handlePopulateMock = () => {
-    populateSchedule();
-    toast.success('Full 30-day competition schedule populated with default problems.');
-  };
-
   return (
     <div className="space-y-6">
       {/* Top Stats & Confidentiality Banner */}
@@ -88,7 +89,7 @@ export default function ProblemManagement() {
         <div className="flex items-center gap-2.5 text-[#5741C8]">
           <ShieldAlert className="h-4 w-4 shrink-0" />
           <span className="font-bold">
-            Internal Club Schedule (Days 1–30). Students only see Days 1–{Math.min(currentCompDay, 30)}; future problems remain strictly confidential.
+            Internal Club Schedule (Days 1–{totalDays}). Students only see Days 1–{Math.min(currentCompDay, totalDays)}; future problems remain strictly confidential.
           </span>
         </div>
         <span className="font-semibold text-[#525573]">
@@ -175,11 +176,23 @@ export default function ProblemManagement() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handlePopulateMock}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3.5 py-2 text-xs font-bold text-[#252640] transition hover:bg-[#EEE9FF]/60"
+              onClick={async () => {
+                const res = await downloadExcelTemplate();
+                if (res.ok) toast.success('Excel template downloaded.');
+                else toast.error(res.error);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D6CBFF] bg-white px-3.5 py-2 text-xs font-bold text-[#5741C8] hover:bg-[#EEE9FF]/60"
             >
-              <Database className="h-3.5 w-3.5 text-[#7357E8]" />
-              Populate Mock Schedule
+              <Download className="h-4 w-4" />
+              Download Excel Template
+            </button>
+            <button
+              type="button"
+              onClick={() => setExcelModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#EEE9FF] px-3.5 py-2 text-xs font-bold text-[#5741C8] hover:bg-[#E2DAFF]"
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              Upload Problems from Excel
             </button>
             <button
               type="button"
@@ -187,7 +200,7 @@ export default function ProblemManagement() {
                 setModalState({
                   mode: 'create',
                   dayItem: {
-                    day: schedule.find((d) => !d.assigned)?.day || Math.min(30, currentCompDay + 1),
+                    day: schedule.find((d) => !d.assigned)?.day || Math.min(totalDays, currentCompDay + 1),
                   },
                 })
               }
@@ -199,6 +212,40 @@ export default function ProblemManagement() {
           </div>
         </div>
       </section>
+
+      {schedule.every((d) => !d.assigned) && (
+        <div className="card-surface flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-dashed border-[#D6CBFF] bg-[#F6F7FC] p-6 text-xs">
+          <div>
+            <p className="text-sm font-extrabold text-[#252640]">No problems have been added yet.</p>
+            <p className="mt-1 text-[#777B98]">
+              Add LeetCode challenges for each competition day (Days 1–{totalDays}) manually or upload them in bulk via Excel.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setExcelModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D6CBFF] bg-white px-4 py-2 font-bold text-[#5741C8] hover:bg-[#EEE9FF]/60"
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              Upload Problems from Excel
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setModalState({
+                  mode: 'create',
+                  dayItem: { day: 1 },
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl btn-primary-gradient px-4 py-2 font-bold text-white shadow-sm"
+            >
+              <Plus className="h-4 w-4" />
+              Add Problem
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Schedule Table View */}
       {viewMode === 'table' ? (
@@ -371,6 +418,17 @@ export default function ProblemManagement() {
           onClose={() => setModalState(null)}
           onCreate={createProblem}
           onEdit={editProblem}
+        />
+      )}
+
+      {excelModalOpen && (
+        <ExcelBulkUploadModal
+          settings={settings}
+          totalDays={totalDays}
+          onClose={() => setExcelModalOpen(false)}
+          onDownloadTemplate={downloadExcelTemplate}
+          onPreview={previewExcelBulkUpload}
+          onCommit={commitExcelBulkUpload}
         />
       )}
     </div>

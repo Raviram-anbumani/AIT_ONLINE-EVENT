@@ -1,15 +1,28 @@
 import { Calendar, ChevronLeft, ChevronRight, LogOut, Sparkles } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useCountdown } from '../../hooks/useCountdown';
-import { formatCountdownClock } from '../../utils/dates';
+import { useChallenges } from '../../context/ChallengeContext';
+import { formatCalendarCardDate, formatCompetitionCountdownText } from '../../utils/dates';
 import { BrandLogo } from '../common/BrandLogo';
 import { StudentAvatar } from '../common/StudentAvatar';
 import { NAV_ITEMS } from './navConfig';
 
 export function Sidebar({ collapsed, onToggleCollapse }) {
   const { user, logout } = useAuth();
-  const { competitionRemaining } = useCountdown();
+  const { competitionInfo, totalDays, competitionCountdown } = useChallenges();
+  const isEnded = Boolean(competitionCountdown?.isEnded || competitionInfo?.status === 'completed');
+  const endLabel = competitionInfo?.end_date
+    ? formatCalendarCardDate(competitionInfo.end_date)
+    : formatCalendarCardDate(totalDays || 30);
+  const statusLabel = isEnded
+    ? 'Season Ended'
+    : competitionCountdown?.phase === 'upcoming'
+    ? 'Starts'
+    : 'Season Ends';
+  const dateDisplay =
+    competitionCountdown?.phase === 'upcoming'
+      ? competitionCountdown.targetDateFormatted
+      : endLabel;
 
   return (
     <aside
@@ -86,12 +99,14 @@ export function Sidebar({ collapsed, onToggleCollapse }) {
             <div className="flex items-center justify-between text-[11px] font-semibold text-[#777B98]">
               <span className="inline-flex items-center gap-1">
                 <Calendar className="h-3.5 w-3.5 text-[#7357E8]" />
-                Season Ends
+                {statusLabel}
               </span>
-              <span className="text-[#5741C8] font-bold">Dec 31</span>
+              <span className="text-[#5741C8] font-bold">{dateDisplay}</span>
             </div>
             <p className="mt-1 text-xs font-extrabold text-[#252640] tabular-nums">
-              {formatCountdownClock(competitionRemaining)} remaining
+              {isEnded
+                ? 'Competition Ended'
+                : `${formatCompetitionCountdownText(competitionCountdown)} remaining`}
             </p>
           </div>
         )}

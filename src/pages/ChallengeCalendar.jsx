@@ -3,9 +3,10 @@ import { ChallengeCalendarGrid } from '../components/calendar/ChallengeCalendarG
 import { ChallengeDetailsModal } from '../components/calendar/ChallengeDetailsModal';
 import { useChallenges } from '../context/ChallengeContext';
 import { SUBMISSION_STATUS } from '../utils/calendarStatus';
+import { formatCalendarCardDate } from '../utils/dates';
 
 export default function ChallengeCalendar() {
-  const { calendarEntries } = useChallenges();
+  const { calendarEntries, competitionInfo, totalDays } = useChallenges();
   const [selectedEntry, setSelectedEntry] = useState(null);
 
   const summary = useMemo(() => {
@@ -57,8 +58,13 @@ export default function ChallengeCalendar() {
       <section className="card-surface rounded-3xl p-5 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E9E9F2] pb-5">
           <div>
-            <h2 className="text-xl font-extrabold text-[#252640]">December 2026 Calendar</h2>
+            <h2 className="text-xl font-extrabold text-[#252640]">
+              {competitionInfo?.competition_name || 'Decade Dash'} Calendar ({totalDays} Days)
+            </h2>
             <p className="mt-0.5 text-xs text-[#777B98]">
+              {competitionInfo?.start_date && competitionInfo?.end_date
+                ? `${formatCalendarCardDate(competitionInfo.start_date)} – ${formatCalendarCardDate(competitionInfo.end_date)} • `
+                : ''}
               Future dates are strictly locked until 12:00 AM IST on their competition day
             </p>
           </div>

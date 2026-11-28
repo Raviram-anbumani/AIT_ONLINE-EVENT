@@ -4,7 +4,6 @@ from app.api.v1.endpoints.admin_announcements import router as admin_announcemen
 from app.api.v1.endpoints.admin_audit_logs import router as admin_audit_logs_router
 from app.api.v1.endpoints.admin_challenges import router as admin_challenges_router
 from app.api.v1.endpoints.admin_dashboard import router as admin_dashboard_router
-from app.api.v1.endpoints.admin_dev_clock import router as admin_dev_clock_router
 from app.api.v1.endpoints.admin_leaderboard import router as admin_leaderboard_router
 from app.api.v1.endpoints.admin_point_adjustments import (
     router as admin_point_adjustments_router,
@@ -39,4 +38,3 @@ api_v1_router.include_router(admin_audit_logs_router)
 api_v1_router.include_router(admin_dashboard_router)
 api_v1_router.include_router(admin_leaderboard_router)
 api_v1_router.include_router(admin_settings_router)
-api_v1_router.include_router(admin_dev_clock_router)

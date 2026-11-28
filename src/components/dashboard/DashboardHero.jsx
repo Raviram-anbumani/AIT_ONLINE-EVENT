@@ -3,16 +3,36 @@ import { Calendar, Clock, Code2, Sparkles, Trophy } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChallenges } from '../../context/ChallengeContext';
 import {
-  formatCountdownClock,
+  formatCalendarCardDate,
+  formatCompetitionCountdownText,
   formatDecDisplayDate,
   formatISTClockOnly,
 } from '../../utils/dates';
 
 export function DashboardHero() {
   const { user } = useAuth();
-  const { now, currentCompDay, competitionRemaining } = useChallenges();
+  const {
+    now,
+    currentCompDay,
+    totalDays,
+    competitionInfo,
+    competitionCountdown,
+  } = useChallenges();
   const firstName = user?.name?.split(' ')[0] || 'Coder';
-  const displayDay = Math.min(Math.max(currentCompDay, 1), 30);
+  const maxDays = Math.max(1, totalDays || 30);
+  const displayDay = Math.min(Math.max(currentCompDay, 1), maxDays);
+  const isEnded = Boolean(competitionCountdown?.isEnded || competitionInfo?.status === 'completed');
+  const endDateLabel = competitionInfo?.end_date
+    ? formatCalendarCardDate(competitionInfo.end_date)
+    : formatCalendarCardDate(maxDays);
+  const countdownTitle = isEnded
+    ? `Competition Ended (${endDateLabel})`
+    : competitionCountdown?.phase === 'upcoming'
+    ? `Competition Starts ${competitionCountdown.targetDateFormatted}`
+    : `Competition Ends ${endDateLabel}`;
+  const countdownValue = isEnded
+    ? 'Competition Ended'
+    : formatCompetitionCountdownText(competitionCountdown);
 
   return (
     <section className="hero-gradient relative overflow-hidden rounded-3xl border border-[#D6CBFF]/70 p-6 sm:p-8">
@@ -26,16 +46,16 @@ export function DashboardHero() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/85 px-3 py-1 text-xs font-bold text-[#5741C8] shadow-xs">
               <Sparkles className="h-3.5 w-3.5 text-[#7357E8]" />
-              December 2026 Season
+              {competitionInfo?.competition_name || 'Decade Dash'} • {maxDays} Days
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#7357E8] px-3 py-1 text-xs font-bold text-white shadow-xs">
-              {currentCompDay === 0 ? 'Opening Soon' : `Day ${displayDay} of 30`}
+              {currentCompDay === 0 ? 'Opening Soon' : `Day ${displayDay} of ${maxDays}`}
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-3 py-1 text-xs font-semibold text-[#252640]">
               <Calendar className="h-3.5 w-3.5 text-[#54A9F5]" />
               {currentCompDay === 0
-                ? 'Nov 30, 2026'
-                : formatDecDisplayDate(currentCompDay)}{' '}
+                ? formatCalendarCardDate(competitionInfo?.start_date || 1)
+                : formatDecDisplayDate(displayDay)}{' '}
               • {formatISTClockOnly(now)} IST
             </span>
           </div>
@@ -61,13 +81,13 @@ export function DashboardHero() {
           <div>
             <p className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[#777B98]">
               <Clock className="h-3 w-3 text-[#7357E8]" />
-              Competition Ends Dec 31
+              {countdownTitle}
             </p>
             <p className="mt-0.5 text-lg font-extrabold text-[#252640] tabular-nums">
-              {formatCountdownClock(competitionRemaining)}
+              {countdownValue}
             </p>
             <p className="text-[11px] font-semibold text-[#5741C8]">
-              Winners announced Jan 2027
+              {competitionInfo?.winner_announcement_period || 'Winner announcement after conclusion'}
             </p>
           </div>
         </motion.div>

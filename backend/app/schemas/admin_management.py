@@ -51,7 +51,7 @@ def parse_and_validate_leetcode_problem_url(raw_url: str) -> tuple[str, str]:
 class AdminChallengeCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    day_number: int = Field(..., ge=1, le=30)
+    day_number: int = Field(..., ge=1, le=366)
     challenge_date: date
     title: str = Field(..., min_length=2, max_length=200)
     leetcode_number: int = Field(..., ge=1, le=100000)
@@ -89,7 +89,7 @@ class AdminChallengeCreateRequest(BaseModel):
 class AdminChallengeUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    day_number: int | None = Field(default=None, ge=1, le=30)
+    day_number: int | None = Field(default=None, ge=1, le=366)
     challenge_date: date | None = None
     title: str | None = Field(default=None, min_length=2, max_length=200)
     leetcode_number: int | None = Field(default=None, ge=1, le=100000)
@@ -470,6 +470,7 @@ class AdminCompetitionSettingsItem(BaseModel):
     start_date: date
     end_date: date
     conclusion_date: date
+    total_days: int
     winner_announcement_period: str
     timezone: str
     submission_window_start: str
@@ -494,4 +495,122 @@ class AdminCompetitionSettingsUpdateRequest(BaseModel):
     event_status: Literal["upcoming", "active", "completed"] | None = None
     allow_admin_point_adjustments: bool | None = None
     leaderboard_frozen: bool | None = None
+    confirm_date_change: bool = False
     reason: str | None = Field(default=None, max_length=500)
+
+
+class AdminDateChangePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start_date: date
+    end_date: date
+
+
+class AdminDateChangePreviewData(BaseModel):
+    current_start_date: date
+    current_end_date: date
+    current_total_days: int
+    proposed_start_date: date
+    proposed_end_date: date
+    proposed_total_days: int
+    challenges_to_shift: int
+    out_of_range_challenges: int
+    affected_submissions_count: int
+    affected_accepted_submissions_count: int
+    requires_confirmation: bool
+    requires_reason: bool
+    can_apply: bool
+    warnings: list[str]
+
+
+class AdminScoringRecalculateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: bool = False
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class AdminScoringRecalculatePreviewData(BaseModel):
+    active_version: int
+    affected_submissions_count: int
+    affected_students_count: int
+    total_delta_points: int
+    applied: bool = False
+    compensating_transactions_created: int = 0
+
+
+# ---------------------------------------------------------------------------
+# Excel Bulk Challenge Upload
+# ---------------------------------------------------------------------------
+class AdminExcelExistingChallengeInfo(BaseModel):
+    challenge_id: str
+    day_number: int
+    challenge_date: date
+    title: str
+    difficulty: Literal["Easy", "Medium", "Hard"]
+    leetcode_url: str
+    submission_count: int = 0
+    is_protected: bool = False
+    protection_reason: str | None = None
+
+
+class AdminExcelPreviewRow(BaseModel):
+    excel_row: int
+    sequence_index: int
+    competition_day: int | None = None
+    competition_date: date | None = None
+    title: str
+    leetcode_url: str
+    slug: str | None = None
+    difficulty: str
+    topic: str = ""
+    summary: str = ""
+    internal_notes: str = ""
+    import_status: Literal[
+        "Ready",
+        "Conflict",
+        "Protected Conflict",
+        "Invalid",
+        "Extra (Skipped)",
+        "Extra (Invalid)",
+    ]
+    is_valid: bool
+    errors: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    existing_challenge: AdminExcelExistingChallengeInfo | None = None
+
+
+class AdminExcelImportPreviewData(BaseModel):
+    filename: str
+    competition_start_date: date
+    competition_end_date: date
+    total_competition_days: int
+    total_non_empty_rows: int
+    blank_rows_ignored: int
+    valid_problems_detected: int
+    invalid_rows_count: int
+    invalid_in_window_count: int
+    problems_to_schedule: int
+    conflicts_count: int
+    replaceable_conflicts_count: int
+    protected_conflicts_count: int
+    remaining_empty_slots: int
+    extra_problems_skipped: int
+    workbook_errors: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    can_commit_cleanly: bool
+    requires_conflict_decision: bool
+    rows: list[AdminExcelPreviewRow] = Field(default_factory=list)
+
+
+class AdminExcelImportCommitResult(BaseModel):
+    imported_count: int
+    created_count: int
+    replaced_count: int
+    skipped_conflicts_count: int
+    skipped_invalid_count: int
+    extra_problems_skipped: int
+    remaining_empty_slots: int
+    total_competition_days: int
+    scheduled_days: list[int] = Field(default_factory=list)
+    summary_message: str

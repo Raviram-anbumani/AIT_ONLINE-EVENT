@@ -1,13 +1,13 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertCircle,
   Bell,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Clock,
-  FlaskConical,
   LogOut,
   Menu,
+  RefreshCw,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -17,112 +17,15 @@ import { BrandLogo } from '../../components/common/BrandLogo';
 import { PageSkeleton } from '../../components/common/LoadingScreen';
 import { StudentAvatar } from '../../components/common/StudentAvatar';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
-import {
-  DEV_TIME_PRESETS,
-  formatISTClockOnly,
-  getDevSimulatedTimeOverride,
-} from '../../utils/dates';
 import { getAdminRoleLabel, hasPermission } from '../../utils/permissions';
 import { readStorage, STORAGE_KEYS, writeStorage } from '../../utils/storage';
 import { useAdminAuth } from '../auth/AdminAuthContext';
 import { useAdminData } from '../context/AdminDataContext';
 import { ADMIN_NAV_ITEMS, ADMIN_ROUTE_META } from '../components/AdminNavConfig';
 
-function AdminDevTimeWidget() {
-  const { now, currentCompDay, windowState, setSimulatedPreset } = useAdminData();
-  const [open, setOpen] = useState(false);
-
-  if (!import.meta.env.DEV) return null;
-  const activePreset = getDevSimulatedTimeOverride()?.presetId || null;
-
-  return (
-    <div className="fixed right-5 bottom-5 z-40">
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 12, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            className="mb-3 w-80 overflow-hidden rounded-3xl border border-[#D6CBFF] bg-white shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-[#E9E9F2] bg-[#EEE9FF]/80 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <FlaskConical className="h-4 w-4 text-[#5741C8]" />
-                <div>
-                  <p className="text-xs font-extrabold text-[#5741C8]">DEV TIME SIMULATOR</p>
-                  <p className="text-[10px] font-semibold text-[#525573]">
-                    Development mode only (Asia/Kolkata)
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="rounded-lg p-1 text-[#5741C8] hover:bg-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="space-y-3 p-4 text-xs">
-              <div className="rounded-2xl bg-[#F6F7FC] p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#777B98]">Current Simulated IST</span>
-                  <span className="rounded-full bg-[#EEE9FF] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#5741C8]">
-                    {windowState}
-                  </span>
-                </div>
-                <p className="mt-1 font-extrabold text-[#252640] tabular-nums">
-                  Day {currentCompDay} • {formatISTClockOnly(now)} IST
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {DEV_TIME_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => setSimulatedPreset(preset.id)}
-                    className={`rounded-xl border px-2.5 py-2 text-left transition ${
-                      activePreset === preset.id
-                        ? 'border-[#7357E8] bg-[#EEE9FF] text-[#5741C8]'
-                        : 'border-[#E9E9F2] bg-white text-[#252640] hover:bg-[#F6F7FC]'
-                    }`}
-                  >
-                    <p className="text-[11px] font-extrabold">{preset.label}</p>
-                    <p className="text-[9px] text-[#777B98]">{preset.sublabel}</p>
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setSimulatedPreset(null)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2 text-[11px] font-bold text-[#252640] hover:bg-[#EEE9FF]/50"
-              >
-                <Clock className="h-3.5 w-3.5 text-[#7357E8]" />
-                Reset to Default Anchor
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <button
-        type="button"
-        onClick={() => setOpen((p) => !p)}
-        className="inline-flex items-center gap-2 rounded-full border border-[#D6CBFF] bg-white px-3.5 py-2 text-xs font-extrabold text-[#5741C8] shadow-lg shadow-[#7357E8]/15 transition hover:bg-[#EEE9FF]"
-      >
-        <FlaskConical className="h-3.5 w-3.5 text-[#7357E8]" />
-        <span>Dev Clock</span>
-        <span className="rounded-full bg-[#EEE9FF] px-2 py-0.5 text-[10px] tabular-nums">
-          {formatISTClockOnly(now)}
-        </span>
-      </button>
-    </div>
-  );
-}
-
 export function AdminLayout() {
   const { adminUser, logout } = useAdminAuth();
-  const { settings, submissions } = useAdminData();
+  const { settings, submissions, dataError, refresh } = useAdminData();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -464,6 +367,24 @@ export function AdminLayout() {
         </header>
 
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          {dataError && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FFC7C4] bg-[#FFEBE9] px-5 py-3.5 text-xs text-[#9F332F]">
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="h-4 w-4 shrink-0 text-[#C8433E]" />
+                <span className="font-semibold">
+                  Could not synchronize latest admin data: {dataError}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={refresh}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 font-bold text-[#C8433E] shadow-2xs transition hover:bg-[#FFF5F5]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
           <Suspense fallback={<PageSkeleton />}>
             <motion.div
               key={location.pathname}
@@ -476,8 +397,6 @@ export function AdminLayout() {
           </Suspense>
         </main>
       </div>
-
-      <AdminDevTimeWidget />
     </div>
   );
 }

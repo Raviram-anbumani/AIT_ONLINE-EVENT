@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 import math
 import uuid
 
@@ -10,7 +10,12 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import get_settings
 from app.core.dev_clock import get_dev_clock_status
 from app.core.rbac import AdminRole
-from app.core.time_ist import compute_competition_context, ensure_utc, get_submission_window_bounds
+from app.core.time_ist import (
+    compute_competition_context,
+    ensure_utc,
+    get_authoritative_now_utc,
+    get_submission_window_bounds,
+)
 from app.db.validators import (
     validate_streak_milestones_config,
     validate_time_bonus_intervals_config,
@@ -28,15 +33,28 @@ from app.schemas.admin_management import (
     AdminCompetitionSettingsItem,
     AdminCompetitionSettingsUpdateRequest,
     AdminDashboardData,
+    AdminDateChangePreviewData,
+    AdminDateChangePreviewRequest,
     AdminPointAdjustmentCreateRequest,
     AdminPointAdjustmentItem,
     AdminScoringConfigCreateRequest,
+    AdminScoringRecalculatePreviewData,
+    AdminScoringRecalculateRequest,
     PaginatedAdminAuditLogsData,
     PaginatedAdminPointAdjustmentsData,
     ScoringConfigItem,
 )
 from app.services.competition_service import load_competition_settings_or_404
-from app.services.points_service import get_student_point_breakdown, load_active_scoring_config
+from app.services.points_service import (
+    create_point_transaction_idempotent,
+    get_student_point_breakdown,
+    load_active_scoring_config,
+)
+from app.services.scoring_service import (
+    calculate_time_bonus_from_config,
+    resolve_difficulty_points,
+)
+from app.services.streak_service import compute_accepted_streak_metrics
 from app.services.submission_service import _to_admin_submission_item
 
 
@@ -343,6 +361,13 @@ def create_point_adjustment(
     payload: AdminPointAdjustmentCreateRequest,
     now_utc: datetime,
 ) -> AdminPointAdjustmentItem:
+    comp_settings = load_competition_settings_or_404(db)
+    if not comp_settings.allow_admin_point_adjustments:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Manual point adjustments are currently disabled in Event Settings.",
+        )
+
     authoritative_utc = ensure_utc(now_utc)
     student = db.scalar(
         select(Student).where(Student.id == payload.student_id).with_for_update()
@@ -605,7 +630,10 @@ def get_admin_dashboard_summary(
 # ---------------------------------------------------------------------------
 # Competition Settings
 # ---------------------------------------------------------------------------
-def _to_competition_settings_item(comp) -> AdminCompetitionSettingsItem:
+def _to_competition_settings_item(
+    comp, now_utc: datetime | None = None
+) -> AdminCompetitionSettingsItem:
+    ctx = compute_competition_context(comp, ensure_utc(now_utc or get_authoritative_now_utc()))
     return AdminCompetitionSettingsItem(
         id=comp.id,
         competition_name=comp.competition_name,
@@ -613,21 +641,133 @@ def _to_competition_settings_item(comp) -> AdminCompetitionSettingsItem:
         start_date=comp.start_date,
         end_date=comp.end_date,
         conclusion_date=comp.conclusion_date,
+        total_days=ctx.total_days,
         winner_announcement_period=comp.winner_announcement_period,
         timezone=comp.timezone,
         submission_window_start=comp.submission_window_start.strftime("%H:%M:%S"),
         submission_window_end=comp.submission_window_end.strftime("%H:%M:%S"),
         registration_enabled=bool(comp.registration_enabled),
-        event_status=comp.event_status,  # type: ignore[arg-type]
+        event_status=ctx.status,  # type: ignore[arg-type]
         allow_admin_point_adjustments=bool(comp.allow_admin_point_adjustments),
         leaderboard_frozen=bool(comp.leaderboard_frozen),
         updated_at=ensure_utc(comp.updated_at),
     )
 
 
-def get_admin_competition_settings(db: Session) -> AdminCompetitionSettingsItem:
+def _parse_hhmmss(raw: str) -> time:
+    parts = raw.strip().split(":")
+    if len(parts) not in (2, 3):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Time must be in HH:MM or HH:MM:SS format.",
+        )
+    try:
+        hour = int(parts[0])
+        minute = int(parts[1])
+        second = int(parts[2]) if len(parts) == 3 else 0
+        return time(hour=hour, minute=minute, second=second)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid time value.",
+        ) from exc
+
+
+def get_admin_competition_settings(
+    db: Session, *, now_utc: datetime | None = None
+) -> AdminCompetitionSettingsItem:
     comp = load_competition_settings_or_404(db)
-    return _to_competition_settings_item(comp)
+    return _to_competition_settings_item(comp, now_utc=now_utc)
+
+
+def preview_admin_date_change(
+    db: Session,
+    *,
+    payload: AdminDateChangePreviewRequest,
+) -> AdminDateChangePreviewData:
+    comp = load_competition_settings_or_404(db)
+    if payload.start_date > payload.end_date:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Start date must not be after end date.",
+        )
+    current_total = max(1, (comp.end_date - comp.start_date).days + 1)
+    proposed_total = max(1, (payload.end_date - payload.start_date).days + 1)
+    if proposed_total > 366:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Competition duration cannot exceed 366 days.",
+        )
+
+    challenges_to_shift = int(
+        db.scalar(
+            select(func.count(Challenge.id)).where(
+                Challenge.day_number <= proposed_total
+            )
+        )
+        or 0
+    )
+    out_of_range_challenges = int(
+        db.scalar(
+            select(func.count(Challenge.id)).where(
+                Challenge.day_number > proposed_total
+            )
+        )
+        or 0
+    )
+    affected_submissions_count = int(
+        db.scalar(
+            select(func.count(Submission.id)).where(
+                Submission.competition_day > proposed_total
+            )
+        )
+        or 0
+    )
+    affected_accepted_submissions_count = int(
+        db.scalar(
+            select(func.count(Submission.id)).where(
+                Submission.competition_day > proposed_total,
+                Submission.status == "accepted",
+            )
+        )
+        or 0
+    )
+
+    warnings: list[str] = []
+    if challenges_to_shift > 0 and (
+        payload.start_date != comp.start_date or payload.end_date != comp.end_date
+    ):
+        warnings.append(
+            f"{challenges_to_shift} existing challenge(s) (Days 1–{min(proposed_total, current_total)}) "
+            f"will have their calendar dates aligned to {payload.start_date.isoformat()}."
+        )
+    if out_of_range_challenges > 0:
+        warnings.append(
+            f"{out_of_range_challenges} challenge(s) beyond Day {proposed_total} will be preserved as draft/out-of-range without deletion."
+        )
+    if affected_accepted_submissions_count > 0:
+        warnings.append(
+            f"{affected_accepted_submissions_count} accepted submission(s) exist beyond Day {proposed_total}; "
+            "historical point ledger entries will be preserved and derived streaks recomputed."
+        )
+
+    requires_confirm = comp.event_status in ("active", "completed")
+    return AdminDateChangePreviewData(
+        current_start_date=comp.start_date,
+        current_end_date=comp.end_date,
+        current_total_days=current_total,
+        proposed_start_date=payload.start_date,
+        proposed_end_date=payload.end_date,
+        proposed_total_days=proposed_total,
+        challenges_to_shift=challenges_to_shift,
+        out_of_range_challenges=out_of_range_challenges,
+        affected_submissions_count=affected_submissions_count,
+        affected_accepted_submissions_count=affected_accepted_submissions_count,
+        requires_confirmation=requires_confirm,
+        requires_reason=requires_confirm,
+        can_apply=True,
+        warnings=warnings,
+    )
 
 
 def update_admin_competition_settings(
@@ -640,64 +780,236 @@ def update_admin_competition_settings(
     authoritative_utc = ensure_utc(now_utc)
     comp = load_competition_settings_or_404(db)
 
-    dates_locked = comp.event_status in ("active", "completed")
-    if dates_locked and (
-        (payload.start_date is not None and payload.start_date != comp.start_date)
-        or (payload.end_date is not None and payload.end_date != comp.end_date)
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"Competition start and end dates are locked while event status is '{comp.event_status}'."
-            ),
-        )
-
+    old_start = comp.start_date
+    old_end = comp.end_date
     new_start = payload.start_date if payload.start_date is not None else comp.start_date
     new_end = payload.end_date if payload.end_date is not None else comp.end_date
+
     if new_start > new_end:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Start date must not be after end date.",
         )
 
+    new_total_days = max(1, (new_end - new_start).days + 1)
+    if new_total_days > 366:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Competition duration cannot exceed 366 days.",
+        )
+
+    dates_changed = new_start != old_start or new_end != old_end
+    dates_locked = comp.event_status in ("active", "completed")
+    if dates_locked and dates_changed:
+        has_confirm = bool(payload.confirm_date_change)
+        has_reason = bool((payload.reason or "").strip())
+        if not (has_confirm and has_reason):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Competition start and end dates are locked while event status is '{comp.event_status}' "
+                    "unless confirm_date_change=true and a reason are provided."
+                ),
+            )
+
     if payload.competition_name is not None:
         comp.competition_name = payload.competition_name.strip()
     if payload.tagline is not None:
         comp.tagline = payload.tagline.strip()
-    if payload.start_date is not None:
-        comp.start_date = payload.start_date
-    if payload.end_date is not None:
-        comp.end_date = payload.end_date
     if payload.conclusion_date is not None:
         comp.conclusion_date = payload.conclusion_date
+    elif dates_changed:
+        comp.conclusion_date = new_end + timedelta(days=1)
+
+    comp.start_date = new_start
+    comp.end_date = new_end
+
     if payload.winner_announcement_period is not None:
         comp.winner_announcement_period = payload.winner_announcement_period.strip()
     if payload.registration_enabled is not None:
         comp.registration_enabled = payload.registration_enabled
     if payload.event_status is not None:
-        comp.event_status = payload.event_status
+        comp.event_status = "active" if payload.event_status == "upcoming" else payload.event_status
     if payload.allow_admin_point_adjustments is not None:
         comp.allow_admin_point_adjustments = payload.allow_admin_point_adjustments
     if payload.leaderboard_frozen is not None:
         comp.leaderboard_frozen = payload.leaderboard_frozen
 
+    if dates_changed:
+        all_challenges = list(db.scalars(select(Challenge).order_by(Challenge.day_number.asc())).all())
+        if all_challenges:
+            # Pass 1: temporary non-overlapping dates to satisfy unique challenge_date constraint
+            for idx, ch in enumerate(all_challenges):
+                ch.challenge_date = date(2099, 1, 1) + timedelta(days=idx)
+            db.flush()
+            # Pass 2: assign aligned competition dates; preserve out-of-range challenges as draft
+            for ch in all_challenges:
+                ch.challenge_date = new_start + timedelta(days=ch.day_number - 1)
+                if ch.day_number > new_total_days:
+                    ch.schedule_status = "draft"
+            db.flush()
+
+        # Recompute derived student streaks from canonical accepted submissions in 1..new_total_days
+        ctx = compute_competition_context(comp, authoritative_utc)
+        all_students = list(db.scalars(select(Student)).all())
+        accepted_rows = db.execute(
+            select(Submission.student_id, Submission.competition_day).where(
+                Submission.status == "accepted",
+                Submission.competition_day <= new_total_days,
+            )
+        ).all()
+        days_by_student: dict[str, set[int]] = {}
+        for stu_id, day_num in accepted_rows:
+            days_by_student.setdefault(stu_id, set()).add(int(day_num))
+        for stu in all_students:
+            metrics = compute_accepted_streak_metrics(
+                days_by_student.get(stu.id, set()),
+                current_day=ctx.current_day,
+                total_days=ctx.total_days,
+                competition_status=ctx.status,
+                is_window_open=ctx.is_submission_window_open,
+            )
+            stu.current_streak = metrics.current_streak
+            stu.longest_streak = metrics.longest_streak
+
     comp.updated_at = authoritative_utc
+    date_note = (
+        f", dates={old_start.isoformat()}..{old_end.isoformat()}->{new_start.isoformat()}..{new_end.isoformat()} ({new_total_days} days)"
+        if dates_changed
+        else ""
+    )
     db.add(
         AuditLog(
             admin_id=admin.id,
             admin_name=admin.name,
             admin_role=_role_label(admin.role),
-            action="SETTINGS_UPDATED",
+            action="COMPETITION_DATES_UPDATED" if dates_changed else "SETTINGS_UPDATED",
             module="Competition Settings",
             affected_record=comp.competition_name,
             description=(
                 f"{admin.name} updated competition settings "
                 f"(status={comp.event_status}, registration={comp.registration_enabled}, "
-                f"adjustments={comp.allow_admin_point_adjustments}, frozen={comp.leaderboard_frozen})."
+                f"adjustments={comp.allow_admin_point_adjustments}, frozen={comp.leaderboard_frozen}{date_note})."
             ),
             reason=payload.reason,
         )
     )
     db.commit()
     db.refresh(comp)
-    return _to_competition_settings_item(comp)
+    return _to_competition_settings_item(comp, now_utc=authoritative_utc)
+
+
+def recalculate_scoring_under_active_config(
+    db: Session,
+    *,
+    admin: Admin,
+    payload: AdminScoringRecalculateRequest,
+    now_utc: datetime,
+) -> AdminScoringRecalculatePreviewData:
+    """
+    Preview or explicitly apply compensating ledger transactions so previously accepted
+    submissions match the active scoring configuration without mutating historical rows.
+    """
+    if payload.confirm and not (payload.reason or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A reason is required to confirm scoring recalculation.",
+        )
+
+    authoritative_utc = ensure_utc(now_utc)
+    comp_settings = load_competition_settings_or_404(db)
+    cfg = load_active_scoring_config(db)
+
+    accepted_subs = list(
+        db.scalars(
+            select(Submission)
+            .options(joinedload(Submission.challenge))
+            .where(Submission.status == "accepted")
+        ).all()
+    )
+    sub_ids = [s.id for s in accepted_subs]
+    tx_by_sub: dict[str, int] = {}
+    if sub_ids:
+        tx_rows = list(
+            db.scalars(
+                select(PointTransaction).where(
+                    PointTransaction.related_submission_id.in_(sub_ids),
+                    PointTransaction.transaction_type.in_(
+                        ("challenge_difficulty", "time_bonus", "manual_adjustment")
+                    ),
+                )
+            ).all()
+        )
+        for tx in tx_rows:
+            if tx.related_submission_id:
+                tx_by_sub[tx.related_submission_id] = (
+                    tx_by_sub.get(tx.related_submission_id, 0) + int(tx.points)
+                )
+
+    deltas: list[tuple[Submission, int]] = []
+    affected_students: set[str] = set()
+    total_delta = 0
+
+    for sub in accepted_subs:
+        if sub.challenge is None:
+            continue
+        target_diff = resolve_difficulty_points(sub.challenge.difficulty, cfg)
+        target_time = calculate_time_bonus_from_config(
+            ensure_utc(sub.submitted_at),
+            sub.challenge.challenge_date,
+            comp_settings=comp_settings,
+            scoring_config=cfg,
+            within_window=sub.within_window,
+        )
+        current_awarded = tx_by_sub.get(sub.id, 0)
+        delta = (target_diff + target_time) - current_awarded
+        if delta != 0:
+            deltas.append((sub, delta))
+            affected_students.add(sub.student_id)
+            total_delta += delta
+
+    created_count = 0
+    if payload.confirm and deltas:
+        for sub, delta in deltas:
+            _, created = create_point_transaction_idempotent(
+                db,
+                student_id=sub.student_id,
+                transaction_type="manual_adjustment",
+                points=delta,
+                description=(
+                    f"Scoring recalculation (v{cfg.version}) compensating adjustment for Day {sub.competition_day}"
+                ),
+                idempotency_key=f"recalc:v{cfg.version}:sub:{sub.id}",
+                scoring_config_version=cfg.version,
+                related_submission_id=sub.id,
+                competition_day=sub.competition_day,
+                created_at=authoritative_utc,
+            )
+            if created:
+                created_count += 1
+
+        db.add(
+            AuditLog(
+                admin_id=admin.id,
+                admin_name=admin.name,
+                admin_role=_role_label(admin.role),
+                action="SCORING_RECALCULATED",
+                module="Scoring Config",
+                affected_record=f"ScoringConfig v{cfg.version}",
+                description=(
+                    f"{admin.name} applied scoring recalculation under v{cfg.version}: "
+                    f"{created_count} compensating ledger entries across {len(affected_students)} student(s), net delta {total_delta:+d} pts."
+                ),
+                reason=payload.reason,
+            )
+        )
+        db.commit()
+
+    return AdminScoringRecalculatePreviewData(
+        active_version=cfg.version,
+        affected_submissions_count=len(deltas),
+        affected_students_count=len(affected_students),
+        total_delta_points=total_delta,
+        applied=bool(payload.confirm),
+        compensating_transactions_created=created_count,
+    )

@@ -169,7 +169,7 @@ def score_accepted_submission(
             student_id=submission.student_id,
             transaction_type="completion_bonus",
             points=int(cfg.completion_bonus),
-            description=f"Completed all {ctx.total_days} Dec&Dash challenges",
+            description=f"Completed all {ctx.total_days} Decade Dash challenges",
             idempotency_key=f"student:{submission.student_id}:completion_bonus:{comp_settings.id}",
             scoring_config_version=cfg.version,
             created_at=awarded_ts,

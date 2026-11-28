@@ -93,7 +93,8 @@ export default function PointAdjustments() {
         <div className="flex items-center gap-2.5 rounded-2xl border border-[#FDE29B] bg-[#FFF5D9] px-5 py-4 text-xs font-bold text-[#A26E00]">
           <Lock className="h-4 w-4 shrink-0" />
           <span>
-            Manual point adjustments are currently disabled for Club Admins by the Super Admin.
+            Manual point adjustments are currently disabled in Event Settings. Automatic scoring
+            from verified submissions continues normally.
           </span>
         </div>
       ) : (

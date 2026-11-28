@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   getAuthoritativeNow,
+  getCompetitionCountdownSummary,
   getCompetitionDayFromIST,
-  getCompetitionEndRemaining,
   getDailyWindowCountdown,
   getISTParts,
   getNextMidnightUnlockCountdown,
@@ -20,6 +20,7 @@ function buildSnapshot() {
   const istParts = getISTParts(now);
   const currentCompDay = getCompetitionDayFromIST(now);
   const windowState = getSubmissionWindowState(now);
+  const competitionCountdown = getCompetitionCountdownSummary(now);
   return {
     now,
     istParts,
@@ -27,7 +28,8 @@ function buildSnapshot() {
     windowState,
     dailyWindowRemaining: getDailyWindowCountdown(now),
     nextUnlockRemaining: getNextMidnightUnlockCountdown(now),
-    competitionRemaining: getCompetitionEndRemaining(now),
+    competitionCountdown,
+    competitionRemaining: competitionCountdown.duration,
   };
 }
 

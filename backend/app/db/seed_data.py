@@ -3,7 +3,7 @@
 from datetime import date, time
 
 DEFAULT_COMPETITION_DATA = {
-    "competition_name": "Dec&Dash",
+    "competition_name": "Decade Dash",
     "tagline": "30 Days. 30 Problems. Endless Progress.",
     "start_date": date(2026, 12, 1),
     "end_date": date(2026, 12, 30),

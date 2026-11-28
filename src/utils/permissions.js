@@ -9,8 +9,8 @@ export const ADMIN_ROLES = {
 };
 
 export const ROLE_LABELS = {
-  [ADMIN_ROLES.SUPER_ADMIN]: 'Super Admin',
-  [ADMIN_ROLES.ADMIN]: 'Club Admin',
+  [ADMIN_ROLES.SUPER_ADMIN]: 'Administrator',
+  [ADMIN_ROLES.ADMIN]: 'Administrator',
 };
 
 export const PERMISSIONS = {
@@ -41,6 +41,11 @@ const BASE_ADMIN_PERMISSIONS = new Set([
 
 export function hasPermission(adminUser, permission, competitionSettings = null) {
   if (!adminUser) return false;
+  if (permission === PERMISSIONS.PERFORM_POINT_ADJUSTMENTS) {
+    if (competitionSettings && competitionSettings.allowAdminPointAdjustments === false) {
+      return false;
+    }
+  }
   if (adminUser.role === ADMIN_ROLES.SUPER_ADMIN) {
     return true;
   }

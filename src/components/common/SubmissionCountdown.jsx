@@ -1,19 +1,30 @@
 import { Clock, Lock, TimerOff } from 'lucide-react';
 import { useChallenges } from '../../context/ChallengeContext';
-import { formatISTClockOnly } from '../../utils/dates';
+import { formatCalendarCardDate, formatISTClockOnly } from '../../utils/dates';
 
 const pad = (n) => String(n).padStart(2, '0');
 
 export function SubmissionCountdown({ compact = false }) {
-  const { now, windowState, dailyWindowRemaining, nextUnlockRemaining, currentCompDay } =
-    useChallenges();
+  const {
+    now,
+    windowState,
+    dailyWindowRemaining,
+    nextUnlockRemaining,
+    currentCompDay,
+    totalDays,
+    competitionInfo,
+  } = useChallenges();
+  const maxDays = Math.max(1, totalDays || 30);
 
   if (windowState === 'pre_season') {
+    const startLabel = competitionInfo?.start_date
+      ? formatCalendarCardDate(competitionInfo.start_date)
+      : formatCalendarCardDate(1);
     return (
       <div className="rounded-2xl border border-[#D6CBFF] bg-white/90 p-4 shadow-xs">
         <div className="flex items-center gap-2 text-xs font-bold text-[#5741C8]">
           <Lock className="h-4 w-4" />
-          <span>Season Unlocks Dec 1 • 12:00 AM IST</span>
+          <span>Season Unlocks {startLabel} • 12:00 AM IST</span>
         </div>
         <div className="mt-2 flex items-center gap-2 font-extrabold text-[#252640] tabular-nums">
           <TimeBlock value={pad(dailyWindowRemaining.hours + dailyWindowRemaining.days * 24)} label="HRS" />
@@ -34,11 +45,11 @@ export function SubmissionCountdown({ compact = false }) {
           <span>Submission Window Closed</span>
         </div>
         <p className="mt-1 text-xs font-medium text-[#9F332F]">
-          {windowState === 'finale'
-            ? 'December 2026 challenges have concluded.'
+          {windowState === 'finale' || competitionInfo?.status === 'completed'
+            ? 'Competition Ended — All scheduled challenges have concluded.'
             : `Today's 11:59 PM IST deadline passed (Now: ${formatISTClockOnly(now)} IST).`}
         </p>
-        {windowState === 'closed' && currentCompDay < 30 && (
+        {windowState === 'closed' && currentCompDay < maxDays && (
           <p className="mt-2 text-[11px] font-bold text-[#5741C8] tabular-nums">
             Next challenge unlocks in {pad(nextUnlockRemaining.hours)}:
             {pad(nextUnlockRemaining.minutes)}:{pad(nextUnlockRemaining.seconds)}

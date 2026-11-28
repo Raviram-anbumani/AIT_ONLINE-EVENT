@@ -145,7 +145,7 @@ def test_student_dashboard_profile_and_competition_info_auth_and_idor(
         )
         assert comp_res.status_code == 200
         comp = comp_res.json()["data"]
-        assert comp["competition_name"] == "Dec&Dash"
+        assert comp["competition_name"] == "Decade Dash"
         assert comp["start_date"] == "2026-12-01"
         assert comp["end_date"] == "2026-12-30"
         assert comp["total_days"] == 30
@@ -448,3 +448,218 @@ def test_student_challenges_pagination_filtering_and_calendar_states(
         ).json()["data"]
         assert accepted_only["total"] == 1
         assert accepted_only["items"][0]["challenge"]["day_number"] == 1
+
+
+def test_calendar_dynamic_dates_multi_month_cross_year_and_admin_updates(
+    client: TestClient, db_session: Session
+) -> None:
+    """Verify calendar card count, sequential dates, multi-month, cross-year, and admin date changes."""
+    from datetime import date, timedelta
+    from app.models.admin import Admin
+    from app.core.security import hash_password
+
+    seed_core_reference_data(db_session)
+    _stu, stu_tok = _create_student_and_login(
+        client,
+        db_session,
+        student_id="stu-cal-dates",
+        reg_no="2127240801088",
+        email="2024it0088@svce.ac.in",
+        leetcode_username="cal88_lc",
+    )
+    admin = Admin(
+        id="adm-cal-dates",
+        name="Calendar Admin",
+        email="admincal@svce.ac.in",
+        password_hash=hash_password("StrongPass123!"),
+        role="super_admin",
+        title="Event Admin",
+        department="AIT",
+        is_active=True,
+    )
+    db_session.add(admin)
+    db_session.commit()
+
+    adm_tok = client.post(
+        "/api/v1/auth/admin/login",
+        json={"email": "admincal@svce.ac.in", "password": "StrongPass123!"},
+    ).json()["data"]["tokens"]["access_token"]
+
+    scenarios = [
+        # (start_date, end_date, now_dt, expected_len, sample_checks)
+        (
+            "2026-12-01",
+            "2026-12-30",
+            datetime(2026, 12, 1, 9, 0, tzinfo=IST),
+            30,
+            {1: "2026-12-01", 30: "2026-12-30"},
+        ),
+        (
+            "2026-11-29",
+            "2026-12-11",
+            datetime(2026, 12, 1, 9, 0, tzinfo=IST),
+            13,
+            {1: "2026-11-29", 2: "2026-11-30", 3: "2026-12-01", 13: "2026-12-11"},
+        ),
+        (
+            "2026-12-20",
+            "2027-01-05",
+            datetime(2026, 12, 25, 10, 0, tzinfo=IST),
+            17,
+            {1: "2026-12-20", 12: "2026-12-31", 13: "2027-01-01", 17: "2027-01-05"},
+        ),
+        (
+            "2027-01-15",
+            "2027-02-05",
+            datetime(2027, 1, 15, 8, 0, tzinfo=IST),
+            22,
+            {1: "2027-01-15", 17: "2027-01-31", 18: "2027-02-01", 22: "2027-02-05"},
+        ),
+    ]
+
+    for start_s, end_s, frozen_dt, expected_days, samples in scenarios:
+        upd = client.patch(
+            "/api/v1/admin/settings",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            json={
+                "start_date": start_s,
+                "end_date": end_s,
+                "confirm_date_change": True,
+                "reason": f"Test calendar range {start_s} to {end_s}",
+            },
+        )
+        assert upd.status_code == 200
+
+        with freeze_clock(frozen_dt):
+            cal_res = client.get(
+                "/api/v1/student/calendar",
+                headers={"Authorization": f"Bearer {stu_tok}"},
+            )
+            assert cal_res.status_code == 200
+            cal_data = cal_res.json()["data"]
+            assert cal_data["total_days"] == expected_days
+            days = cal_data["days"]
+            assert len(days) == expected_days
+            start_d = date.fromisoformat(start_s)
+            for idx, entry in enumerate(days, start=1):
+                assert entry["day_number"] == idx
+                assert entry["date"] == (start_d + timedelta(days=idx - 1)).isoformat()
+            by_day = {d["day_number"]: d for d in days}
+            for day_num, expected_iso in samples.items():
+                assert by_day[day_num]["date"] == expected_iso
+
+
+def test_dynamic_daily_login_reward_values_and_refresh_idempotency(
+    client: TestClient, db_session: Session
+) -> None:
+    """Verify configured daily login points (2, 5, 10, 1, 0) match DB ledger, dashboard, and idempotency."""
+    from sqlalchemy import select
+    from app.models.point_transaction import PointTransaction
+
+    seed_core_reference_data(db_session)
+    stu, stu_tok = _create_student_and_login(
+        client,
+        db_session,
+        student_id="stu-dl-dyn",
+        email="2024it0188@svce.ac.in",
+        reg_no="2127240801188",
+        leetcode_username="dl188_lc",
+    )
+    admin = Admin(
+        id="adm-dl-dyn",
+        name="DL Admin",
+        email="admindl@svce.ac.in",
+        password_hash=hash_password("StrongPass123!"),
+        role="super_admin",
+        title="Event Admin",
+        department="AIT",
+        is_active=True,
+    )
+    db_session.add(admin)
+    db_session.commit()
+
+    adm_tok = client.post(
+        "/api/v1/auth/admin/login",
+        json={"email": "admindl@svce.ac.in", "password": "StrongPass123!"},
+    ).json()["data"]["tokens"]["access_token"]
+
+    day_cases = [
+        (1, 2, True),
+        (2, 5, True),
+        (3, 10, True),
+        (4, 1, True),
+        (5, 0, False),
+    ]
+    cumulative_login_pts = 0
+
+    for comp_day, configured_login_pts, expects_tx in day_cases:
+        cur_cfg = client.get(
+            "/api/v1/admin/scoring-config",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+        ).json()["data"]
+        created = client.post(
+            "/api/v1/admin/scoring-config",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            json={
+                "easy_points": cur_cfg["easy_points"],
+                "medium_points": cur_cfg["medium_points"],
+                "hard_points": cur_cfg["hard_points"],
+                "login_points": configured_login_pts,
+                "completion_bonus": cur_cfg["completion_bonus"],
+                "completion_bonus_enabled": cur_cfg["completion_bonus_enabled"],
+                "streak_milestones": cur_cfg["streak_milestones"],
+                "time_bonus_intervals": cur_cfg["time_bonus_intervals"],
+            },
+        )
+        assert created.status_code in (200, 201)
+        ver = created.json()["data"]["version"]
+        act = client.post(
+            f"/api/v1/admin/scoring-config/{ver}/activate",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+        )
+        assert act.status_code == 200
+
+        with freeze_clock(datetime(2026, 12, comp_day, 9, 0, 0, tzinfo=IST)):
+            first_dl = client.post(
+                "/api/v1/student/daily-login",
+                headers={"Authorization": f"Bearer {stu_tok}"},
+            )
+            assert first_dl.status_code == 200
+            dl_data = first_dl.json()["data"]
+            assert dl_data["newly_recorded"] is True
+            assert dl_data["awarded_points"] == configured_login_pts
+
+            # Refresh / second call same day must be idempotent and never double-credit
+            second_dl = client.post(
+                "/api/v1/student/daily-login",
+                headers={"Authorization": f"Bearer {stu_tok}"},
+            )
+            assert second_dl.status_code == 200
+            assert second_dl.json()["data"]["newly_recorded"] is False
+            assert second_dl.json()["data"]["already_recorded"] is True
+            assert second_dl.json()["data"]["awarded_points"] == configured_login_pts
+
+            dash = client.get(
+                "/api/v1/student/dashboard",
+                headers={"Authorization": f"Bearer {stu_tok}"},
+            ).json()["data"]
+            assert dash["today_daily_login_recorded"] is True
+            assert dash["today_daily_login_points"] == configured_login_pts
+
+            cumulative_login_pts += configured_login_pts
+            assert dash["daily_login_points"] == cumulative_login_pts
+
+            tx_for_day = list(
+                db_session.scalars(
+                    select(PointTransaction).where(
+                        PointTransaction.student_id == stu.id,
+                        PointTransaction.transaction_type == "daily_login",
+                        PointTransaction.competition_day == comp_day,
+                    )
+                ).all()
+            )
+            if expects_tx:
+                assert len(tx_for_day) == 1
+                assert tx_for_day[0].points == configured_login_pts
+            else:
+                assert len(tx_for_day) == 0

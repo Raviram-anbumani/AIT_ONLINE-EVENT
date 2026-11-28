@@ -13,7 +13,12 @@ import {
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
-import { formatCountdownClock, formatISTTimeString } from '../../utils/dates';
+import {
+  formatCalendarCardDate,
+  formatCompetitionCountdownText,
+  formatCountdownClock,
+  formatISTTimeString,
+} from '../../utils/dates';
 import { ParticipationChart, SubmissionActivityChart } from '../components/AdminCharts';
 import { useAdminData } from '../context/AdminDataContext';
 
@@ -21,9 +26,11 @@ export default function AdminDashboard() {
   const {
     now,
     currentCompDay,
+    totalDays,
     windowState,
     isTimeSimulated,
     dailyWindowRemaining,
+    competitionCountdown,
     competitionRemaining,
     settings,
     schedule,
@@ -71,8 +78,8 @@ export default function AdminDashboard() {
       },
       {
         label: 'Problems Published',
-        value: `${publishedProblems}/30`,
-        desc: `Day ${Math.min(currentCompDay, 30)} unlocked`,
+        value: `${publishedProblems}/${totalDays}`,
+        desc: `Day ${Math.min(currentCompDay, totalDays)} unlocked`,
         trend: 'On schedule',
         icon: CalendarDays,
         bg: 'bg-[#FFF5D9]/80 border-[#FDE29B]',
@@ -106,9 +113,9 @@ export default function AdminDashboard() {
         iconColor: 'text-[#1E8E68]',
       },
     ];
-  }, [students, schedule, submissions, currentCompDay, dashboardSummary]);
+  }, [students, schedule, submissions, currentCompDay, totalDays, dashboardSummary]);
 
-  const todaySlot = schedule.find((d) => d.day === Math.min(Math.max(currentCompDay, 1), 30));
+  const todaySlot = schedule.find((d) => d.day === Math.min(Math.max(currentCompDay, 1), totalDays));
 
   const participationMetrics = useMemo(() => {
     const todaySubs = submissions.filter((s) => s.day === currentCompDay);
@@ -215,7 +222,9 @@ export default function AdminDashboard() {
             <div className="rounded-2xl bg-[#F6F7FC] p-3.5">
               <p className="font-bold text-[#777B98]">Current Competition Day</p>
               <p className="mt-1 text-base font-extrabold text-[#252640]">
-                {currentCompDay === 0 ? 'Pre-Season (Starts Dec 1)' : `Day ${currentCompDay} of 30`}
+                {currentCompDay === 0
+                  ? `Pre-Season (Starts ${formatCalendarCardDate(settings.startDate)})`
+                  : `Day ${currentCompDay} of ${totalDays}`}
               </p>
             </div>
             <div className="rounded-2xl bg-[#F6F7FC] p-3.5">
@@ -234,12 +243,18 @@ export default function AdminDashboard() {
             </div>
             <div className="rounded-2xl bg-[#F6F7FC] p-3.5">
               <p className="font-bold text-[#777B98]">
-                {windowState === 'open' ? 'Window Closes In' : 'Competition Ends In'}
+                {windowState === 'open'
+                  ? 'Window Closes In'
+                  : competitionCountdown?.isEnded
+                  ? 'Competition Status'
+                  : competitionCountdown?.phase === 'upcoming'
+                  ? 'Competition Starts In'
+                  : `Competition Ends (${formatCalendarCardDate(settings.endDate)})`}
               </p>
               <p className="mt-1 font-extrabold text-[#5741C8] tabular-nums">
                 {windowState === 'open'
                   ? formatCountdownClock(dailyWindowRemaining)
-                  : formatCountdownClock(competitionRemaining)}
+                  : formatCompetitionCountdownText(competitionCountdown || competitionRemaining)}
               </p>
             </div>
           </div>

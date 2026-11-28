@@ -1,36 +1,68 @@
 import { AlertTriangle, CheckCircle2, Lock, Save, Settings } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { formatCompetitionCountdownText, getCompetitionCountdownSummary } from '../../utils/dates';
 import { hasPermission, PERMISSIONS } from '../../utils/permissions';
 import { useAdminAuth } from '../auth/AdminAuthContext';
 import { useAdminData } from '../context/AdminDataContext';
 
+function computeDurationDays(startDate, endDate) {
+  if (!startDate || !endDate) return 0;
+  const s = new Date(`${startDate}T00:00:00Z`);
+  const e = new Date(`${endDate}T00:00:00Z`);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || s > e) return 0;
+  return Math.round((e.getTime() - s.getTime()) / 86400000) + 1;
+}
+
 export default function CompetitionSettings() {
   const { adminUser } = useAdminAuth();
-  const { settings, currentCompDay, updateSettings } = useAdminData();
+  const { now, settings, currentCompDay, previewDateChange, updateSettings } = useAdminData();
 
   const canEdit = hasPermission(adminUser, PERMISSIONS.EDIT_COMPETITION_SETTINGS, settings);
-  const datesLocked = settings.eventStatus === 'active' || settings.eventStatus === 'completed';
+  const isPostLaunch = settings.eventStatus === 'active' || settings.eventStatus === 'completed';
 
   const [form, setForm] = useState({ ...settings });
-  const [confirmState, setConfirmState] = useState(null); // { actionLabel, nextPatch, summary }
+  const [confirmState, setConfirmState] = useState(null); // { actionLabel, nextPatch, summary, preview, requiresReason }
+  const [reasonText, setReasonText] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const requestSave = (e) => {
+  useEffect(() => {
+    setForm({ ...settings });
+  }, [settings]);
+
+  const computedDays = computeDurationDays(form.startDate, form.endDate);
+  const datesChanged =
+    form.startDate !== settings.startDate || form.endDate !== settings.endDate;
+
+  const requestSave = async (e) => {
     e.preventDefault();
-    if (!form.competitionName.trim() || !form.tagline.trim()) {
-      toast.error('Competition name and tagline cannot be empty.');
-      return;
-    }
     if (form.startDate > form.endDate) {
       toast.error('Start date must not be after end date.');
       return;
     }
+
+    let preview = null;
+    if (datesChanged) {
+      const res = await previewDateChange(form.startDate, form.endDate);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      preview = res.preview;
+    }
+
+    setReasonText('');
+    const { eventStatus: _ignoredStatus, ...settingsPatch } = form;
     setConfirmState({
-      actionLabel: 'Save Competition Settings',
-      nextPatch: form,
-      summary: `Updated competition settings (Status: ${form.eventStatus}, Registration: ${
-        form.registrationEnabled ? 'Open' : 'Closed'
-      }).`,
+      actionLabel: datesChanged ? 'Confirm Competition Date Change' : 'Save Competition Settings',
+      nextPatch: { ...settingsPatch, confirmDateChange: datesChanged },
+      summary: datesChanged
+        ? `Update dates from ${settings.startDate}..${settings.endDate} to ${form.startDate}..${form.endDate} (${computedDays} days).`
+        : `Updated competition settings (Status: ${form.eventStatus}, Registration: ${
+            form.registrationEnabled ? 'Open' : 'Closed'
+          }).`,
+      preview,
+      requiresReason: Boolean(preview?.requires_reason),
     });
   };
 
@@ -39,22 +71,35 @@ export default function CompetitionSettings() {
       targetStatus === 'active'
         ? 'Activate Decade Dash Competition'
         : 'Close Competition Season';
+    setReasonText('');
     setConfirmState({
       actionLabel: label,
-      nextPatch: { ...form, eventStatus: targetStatus },
+      nextPatch: { ...form, eventStatus: targetStatus, confirmDateChange: false },
       summary: `${label} (Day ${currentCompDay}).`,
+      preview: null,
+      requiresReason: false,
     });
   };
 
   const handleConfirmedSave = async () => {
-    if (!confirmState) return;
-    const res = await updateSettings(confirmState.nextPatch, confirmState.summary);
+    if (!confirmState || saving) return;
+    if (confirmState.requiresReason && !reasonText.trim()) {
+      toast.error('Please enter a reason for changing competition dates.');
+      return;
+    }
+    setSaving(true);
+    const res = await updateSettings(
+      confirmState.nextPatch,
+      reasonText.trim() || confirmState.summary
+    );
+    setSaving(false);
     if (!res.ok) {
       toast.error(res.error);
       return;
     }
     setForm(res.settings);
     setConfirmState(null);
+    setReasonText('');
     toast.success('Competition settings updated and recorded in Audit Logs.');
   };
 
@@ -67,14 +112,14 @@ export default function CompetitionSettings() {
         </div>
       )}
 
-      {/* Safeguard Warning when Active */}
-      {datesLocked && (
+      {/* Post-launch Date Change Safeguard Notice */}
+      {isPostLaunch && (
         <div className="flex items-start gap-2.5 rounded-2xl border border-[#D6CBFF] bg-[#EEE9FF]/60 px-5 py-3.5 text-xs text-[#5741C8]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p className="font-semibold">
-            Competition start and end dates are locked while the event is{' '}
-            <strong className="uppercase">{settings.eventStatus}</strong> to protect daily streaks
-            and Day {currentCompDay} schedules.
+            Event status is <strong className="uppercase">{settings.eventStatus}</strong> (Day{' '}
+            {currentCompDay}). Changing start or end dates triggers an impact preview and requires
+            explicit Super Admin confirmation and an audit reason.
           </p>
         </div>
       )}
@@ -96,60 +141,46 @@ export default function CompetitionSettings() {
 
           <form onSubmit={requestSave} className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs">
             <div>
-              <label className="mb-1 block font-bold text-[#252640]">Competition Name</label>
-              <input
-                type="text"
-                disabled={!canEdit}
-                value={form.competitionName}
-                onChange={(e) => setForm((p) => ({ ...p, competitionName: e.target.value }))}
-                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 font-bold outline-none focus:border-[#7357E8] disabled:opacity-60"
-              />
-            </div>
-
-            <div>
               <label className="mb-1 block font-bold text-[#252640]">Event Status</label>
               <input
                 type="text"
                 disabled
-                value={form.eventStatus.toUpperCase()}
+                value={(form.eventStatus || 'upcoming').toUpperCase()}
                 className="w-full cursor-not-allowed rounded-xl border border-[#E9E9F2] bg-[#F0F1FA] px-3 py-2.5 font-extrabold text-[#5741C8]"
               />
             </div>
 
-            <div className="sm:col-span-2">
-              <label className="mb-1 block font-bold text-[#252640]">Tagline</label>
+            <div>
+              <label className="mb-1 block font-bold text-[#252640]">Competition Timezone</label>
               <input
                 type="text"
-                disabled={!canEdit}
-                value={form.tagline}
-                onChange={(e) => setForm((p) => ({ ...p, tagline: e.target.value }))}
-                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 outline-none focus:border-[#7357E8] disabled:opacity-60"
+                disabled
+                value={form.timezone || 'Asia/Kolkata'}
+                className="w-full cursor-not-allowed rounded-xl border border-[#E9E9F2] bg-[#F0F1FA] px-3 py-2.5 font-bold text-[#525573]"
               />
             </div>
 
             <div>
-              <label className="mb-1 block font-bold text-[#252640]">
-                Start Date {datesLocked && '(Locked)'}
-              </label>
+              <label className="mb-1 block font-bold text-[#252640]">Start Date</label>
               <input
                 type="date"
-                disabled={!canEdit || datesLocked}
+                disabled={!canEdit}
                 value={form.startDate}
                 onChange={(e) => setForm((p) => ({ ...p, startDate: e.target.value }))}
-                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 font-bold outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 font-bold outline-none focus:border-[#7357E8] disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
 
             <div>
               <label className="mb-1 block font-bold text-[#252640]">
-                End Date {datesLocked && '(Locked)'}
+                End Date ({computedDays} {computedDays === 1 ? 'day' : 'days'})
               </label>
               <input
                 type="date"
-                disabled={!canEdit || datesLocked}
+                disabled={!canEdit}
                 value={form.endDate}
                 onChange={(e) => setForm((p) => ({ ...p, endDate: e.target.value }))}
-                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 font-bold outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 font-bold outline-none focus:border-[#7357E8] disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
 
@@ -158,12 +189,11 @@ export default function CompetitionSettings() {
                 Submission Window Start (IST)
               </label>
               <input
-                type="time"
-                step="1"
-                disabled={!canEdit}
-                value={form.submissionWindowStart}
-                onChange={(e) => setForm((p) => ({ ...p, submissionWindowStart: e.target.value }))}
-                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 font-bold outline-none disabled:opacity-60"
+                type="text"
+                disabled
+                readOnly
+                value="12:00:00 AM IST"
+                className="w-full cursor-not-allowed rounded-xl border border-[#E9E9F2] bg-[#F0F1FA] px-3 py-2.5 font-bold text-[#525573]"
               />
             </div>
 
@@ -172,12 +202,11 @@ export default function CompetitionSettings() {
                 Submission Window End (IST)
               </label>
               <input
-                type="time"
-                step="1"
-                disabled={!canEdit}
-                value={form.submissionWindowEnd}
-                onChange={(e) => setForm((p) => ({ ...p, submissionWindowEnd: e.target.value }))}
-                className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 font-bold outline-none disabled:opacity-60"
+                type="text"
+                disabled
+                readOnly
+                value="11:59:59 PM IST"
+                className="w-full cursor-not-allowed rounded-xl border border-[#E9E9F2] bg-[#F0F1FA] px-3 py-2.5 font-bold text-[#525573]"
               />
             </div>
 
@@ -213,7 +242,7 @@ export default function CompetitionSettings() {
               </label>
               <label className="flex cursor-pointer items-center justify-between gap-3">
                 <span className="font-bold text-[#252640]">
-                  Allow Club Admins to Perform Point Adjustments
+                  Allow Point Adjustments
                 </span>
                 <input
                   type="checkbox"
@@ -276,9 +305,6 @@ export default function CompetitionSettings() {
           <div className="card-surface rounded-3xl p-6 text-xs space-y-2">
             <h3 className="text-base font-extrabold text-[#252640]">Settings Preview</h3>
             <p>
-              <strong>Title:</strong> {form.competitionName}
-            </p>
-            <p>
               <strong>Dates:</strong> {form.startDate} → {form.endDate}
             </p>
             <p>
@@ -288,7 +314,18 @@ export default function CompetitionSettings() {
               <strong>Window:</strong> {form.submissionWindowStart} – {form.submissionWindowEnd} IST
             </p>
             <p>
-              <strong>Duration:</strong> Full competition day (24 hours)
+              <strong>Duration:</strong> {computedDays} competition days (24h daily window)
+            </p>
+            <p>
+              <strong>Countdown ({form.startDate <= form.endDate ? 'End 11:59:59 PM IST' : 'Invalid'}):</strong>{' '}
+              <span className="font-bold text-[#5741C8]">
+                {formatCompetitionCountdownText(
+                  getCompetitionCountdownSummary(now, {
+                    startDate: form.startDate,
+                    endDate: form.endDate,
+                  })
+                )}
+              </span>
             </p>
             <p>
               <strong>Registration:</strong>{' '}
@@ -304,6 +341,36 @@ export default function CompetitionSettings() {
           <div className="w-full max-w-md rounded-3xl border border-[#E9E9F2] bg-white p-6 shadow-2xl text-xs">
             <h3 className="text-lg font-extrabold text-[#252640]">{confirmState.actionLabel}</h3>
             <p className="mt-2 text-[#525573]">{confirmState.summary}</p>
+            {confirmState.preview && (
+              <div className="mt-3 space-y-1.5 rounded-2xl border border-[#D6CBFF] bg-[#F6F7FC] p-3 text-[11px] text-[#252640]">
+                <p className="font-extrabold text-[#5741C8]">Date Change Impact Preview</p>
+                <p>
+                  Duration: {confirmState.preview.current_total_days} days →{' '}
+                  <strong>{confirmState.preview.proposed_total_days} days</strong>
+                </p>
+                <p>Challenges aligned: {confirmState.preview.challenges_to_shift}</p>
+                <p>Out-of-range challenges preserved as draft: {confirmState.preview.out_of_range_challenges}</p>
+                {confirmState.preview.warnings?.map((w) => (
+                  <p key={w} className="font-semibold text-[#A26E00]">
+                    • {w}
+                  </p>
+                ))}
+              </div>
+            )}
+            {confirmState.requiresReason && (
+              <div className="mt-3">
+                <label className="mb-1 block font-bold text-[#252640]">
+                  Audit Reason (Required)
+                </label>
+                <input
+                  type="text"
+                  value={reasonText}
+                  onChange={(e) => setReasonText(e.target.value)}
+                  placeholder="Explain why competition dates are being changed..."
+                  className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 outline-none focus:border-[#7357E8]"
+                />
+              </div>
+            )}
             <p className="mt-2 rounded-xl bg-[#FFF5D9] p-3 font-semibold text-[#A26E00]">
               This administrative change will be permanently recorded in Audit Logs.
             </p>
@@ -317,10 +384,11 @@ export default function CompetitionSettings() {
               </button>
               <button
                 type="button"
+                disabled={saving}
                 onClick={handleConfirmedSave}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#7357E8] px-4 py-2 font-bold text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#7357E8] px-4 py-2 font-bold text-white disabled:opacity-60"
               >
-                <CheckCircle2 className="h-4 w-4" /> Confirm Change
+                <CheckCircle2 className="h-4 w-4" /> {saving ? 'Saving...' : 'Confirm Change'}
               </button>
             </div>
           </div>

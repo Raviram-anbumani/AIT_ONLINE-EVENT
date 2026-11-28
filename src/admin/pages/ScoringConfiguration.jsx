@@ -8,7 +8,7 @@ import {
   Save,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { hasPermission, PERMISSIONS } from '../../utils/permissions';
 import {
@@ -36,6 +36,16 @@ export default function ScoringConfiguration() {
 
   const [applyMode, setApplyMode] = useState('future');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [recalcReason, setRecalcReason] = useState('');
+
+  useEffect(() => {
+    setEasyPoints(scoringConfig.easyPoints);
+    setMediumPoints(scoringConfig.mediumPoints);
+    setHardPoints(scoringConfig.hardPoints);
+    setLoginPoints(scoringConfig.loginPoints);
+    setMilestones(scoringConfig.streakMilestones);
+    setIntervals(scoringConfig.timeBonusIntervals);
+  }, [scoringConfig]);
 
   // Scoring Preview Simulator state
   const [previewDiff, setPreviewDiff] = useState('Medium');
@@ -69,8 +79,8 @@ export default function ScoringConfiguration() {
   const previewResult = useMemo(() => {
     const diffPts = getDifficultyPoints(previewDiff, draftConfig);
     const loginPts = previewLogin ? Number(loginPoints) || 0 : 0;
-    const sampleIso = `2026-12-12T${previewTime}:00+05:30`;
-    const timePts = calculateTimeBonus(sampleIso, 12, draftConfig);
+    const sampleIso = `${settings.startDate || '2026-12-01'}T${previewTime}:00+05:30`;
+    const timePts = calculateTimeBonus(sampleIso, null, draftConfig);
 
     // Compute milestone unlocked if reaching previewStreak
     const prevStreak = Math.max(0, Number(previewStreak) - 1);
@@ -120,12 +130,17 @@ export default function ScoringConfiguration() {
   };
 
   const handleSaveConfirmed = async () => {
-    const res = await updateScoring(draftConfig, applyMode);
+    if (applyMode === 'recalculate' && !recalcReason.trim()) {
+      toast.error('Please enter a reason to recalculate existing standings.');
+      return;
+    }
+    const res = await updateScoring(draftConfig, applyMode, recalcReason.trim());
     if (!res.ok) {
       toast.error(res.error);
       return;
     }
     setConfirmOpen(false);
+    setRecalcReason('');
     toast.success('Scoring rules saved and logged to Audit Trail.');
   };
 
@@ -284,7 +299,7 @@ export default function ScoringConfiguration() {
               <input
                 type="number"
                 min={1}
-                max={30}
+                max={settings.totalDays || 30}
                 value={previewStreak}
                 onChange={(e) => setPreviewStreak(Number(e.target.value))}
                 className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 font-bold outline-none"
@@ -487,11 +502,26 @@ export default function ScoringConfiguration() {
                 <div>
                   <p className="font-extrabold text-[#252640]">Recalculate Active Standings</p>
                   <p className="text-[11px] text-[#777B98]">
-                    Re-evaluates student scores immediately using the new rules.
+                    Creates compensating ledger adjustments so accepted submissions match the new rules.
                   </p>
                 </div>
               </label>
             </div>
+
+            {applyMode === 'recalculate' && (
+              <div className="mt-3">
+                <label className="mb-1 block font-bold text-[#252640]">
+                  Recalculation Reason (Required)
+                </label>
+                <input
+                  type="text"
+                  value={recalcReason}
+                  onChange={(e) => setRecalcReason(e.target.value)}
+                  placeholder="Reason for creating compensating ledger entries..."
+                  className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 outline-none focus:border-[#7357E8]"
+                />
+              </div>
+            )}
 
             <div className="mt-5 flex justify-end gap-2">
               <button

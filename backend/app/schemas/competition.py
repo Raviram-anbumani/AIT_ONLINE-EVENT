@@ -132,6 +132,7 @@ class StudentDashboardData(BaseModel):
     today_submission_eligible: bool
     has_submitted_today: bool
     today_daily_login_recorded: bool
+    today_daily_login_points: int | None = None
 
 
 class CalendarDayChallengeSummary(BaseModel):
