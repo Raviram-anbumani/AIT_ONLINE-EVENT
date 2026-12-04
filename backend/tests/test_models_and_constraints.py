@@ -14,6 +14,7 @@ from app.core.security import hash_password, verify_password
 from app.db.base import Base
 from app.db.seed import seed_core_reference_data
 from app.db.validators import (
+    validate_coding_time_bonus_tiers_config,
     validate_streak_milestones_config,
     validate_time_bonus_intervals_config,
 )
@@ -52,11 +53,14 @@ EXPECTED_TABLES = {
     "leaderboard_snapshots",
     "audit_logs",
     "auth_sessions",
+    "coding_sessions",
+    "coding_session_events",
+    "excel_import_batches",
 }
 
 
 def test_all_models_import_and_register_metadata() -> None:
-    assert len(models_pkg.__all__) == 18
+    assert len(models_pkg.__all__) == 21
     registered_tables = set(Base.metadata.tables.keys())
     assert EXPECTED_TABLES.issubset(registered_tables)
     assert len(registered_tables) == len(EXPECTED_TABLES)
@@ -451,21 +455,18 @@ def test_scoring_defaults_and_all_24_time_bonus_intervals(db_session) -> None:
     assert [m["days"] for m in cfg.streak_milestones_json] == [3, 7, 15, 30]
     assert [m["bonus"] for m in cfg.streak_milestones_json] == [5, 15, 30, 100]
 
-    intervals = validate_time_bonus_intervals_config(
-        cfg.time_bonus_intervals_json, require_full_day=True
-    )
-    assert len(intervals) == 24
-    for hour, interval in enumerate(intervals):
-        assert interval["startTime"] == f"{hour:02d}:00"
-        assert interval["endTime"] == f"{hour:02d}:59"
-        assert interval["bonus"] == 24 - hour
+    tiers = validate_coding_time_bonus_tiers_config(cfg.coding_time_bonus_tiers_json)
+    assert cfg.coding_time_bonus_enabled is True
+    assert len(tiers) == 6
+    assert tiers[0]["min_seconds"] == 0 and tiers[0]["max_seconds"] == 900 and tiers[0]["bonus"] == 10
+    assert tiers[-1]["min_seconds"] == 5401 and tiers[-1]["max_seconds"] is None and tiers[-1]["bonus"] == 0
+    assert cfg.time_bonus_intervals_json == []
 
-    assert intervals[0]["bonus"] == 24
-    assert intervals[23]["bonus"] == 1
-
-    # Gap or overlap rejection verified
+    # Gap or overlap rejection verified on coding active-time tiers
     with pytest.raises(ValueError):
-        validate_time_bonus_intervals_config(intervals[:-1], require_full_day=True)
+        validate_coding_time_bonus_tiers_config(tiers[1:])
+    with pytest.raises(ValueError):
+        validate_coding_time_bonus_tiers_config([tiers[0], {**tiers[1], "min_seconds": 800}])
     with pytest.raises(ValueError):
         validate_streak_milestones_config([{"days": 3, "bonus": 5}, {"days": 3, "bonus": 10}])
 

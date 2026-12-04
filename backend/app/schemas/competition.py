@@ -12,6 +12,7 @@ CalendarDayState = Literal[
     "Accepted",
     "Rejected",
     "Missed",
+    "Missing",
 ]
 SubmissionStatusLiteral = Literal["pending", "accepted", "rejected"]
 
@@ -23,21 +24,28 @@ class StudentChallengePublic(BaseModel):
     day_number: int
     challenge_date: date
     title: str
-    leetcode_number: int
-    slug: str
-    leetcode_url: str
     difficulty: str
     topic: str
     estimated_time: str
     description: str
     hint: str
+    input_format: str = ""
+    output_format: str = ""
+    examples: list[dict] = Field(default_factory=list)
+    constraints_text: str = ""
+    supported_languages: list[str] = Field(default_factory=list)
+    starter_code: dict[str, str] = Field(default_factory=dict)
 
 
 class StudentChallengeSubmissionBrief(BaseModel):
     id: str
     status: SubmissionStatusLiteral
+    verification_status: Literal["PENDING_REVIEW", "ACCEPTED", "REJECTED"] = "PENDING_REVIEW"
+    submission_mode: Literal["leetcode_url", "coding_arena"] = "coding_arena"
+    programming_language: str | None = None
     attempt_number: int
-    submission_url: str
+    active_solving_seconds: int = 0
+    exit_count_at_submit: int = 0
     submitted_at: datetime
     submitted_at_ist: datetime
     reviewed_at: datetime | None = None
@@ -73,6 +81,9 @@ class StudentCompetitionInfoData(BaseModel):
     is_submission_window_open: bool
     server_time_ist: datetime
     is_time_simulated: bool = False
+    supported_languages: list[str] = Field(default_factory=list)
+    rules_version: str = "2026.1"
+    max_arena_exits: int = 5
     competition_rules: list[str]
 
 
@@ -133,13 +144,17 @@ class StudentDashboardData(BaseModel):
     has_submitted_today: bool
     today_daily_login_recorded: bool
     today_daily_login_points: int | None = None
+    today_exits_used: int = 0
+    today_exits_remaining: int = 5
+    today_arena_status: str = "NOT_STARTED"
+    today_active_coding_seconds: int = 0
+    today_projected_time_bonus: int = 0
 
 
 class CalendarDayChallengeSummary(BaseModel):
     id: str
     title: str
     difficulty: str
-    leetcode_number: int
     topic: str
 
 
@@ -178,13 +193,22 @@ class TodayChallengeData(BaseModel):
     ]
     latest_submission: StudentChallengeSubmissionBrief | None = None
     attempts_count: int = 0
+    submitted_versions_count: int = 0
+    exits_used: int = 0
+    exits_remaining: int = 5
+    max_exits: int = 5
+    arena_status: str = "NOT_STARTED"
+    accumulated_active_seconds: int = 0
+    projected_time_bonus: int = 0
+    coding_time_bonus_enabled: bool = True
+    coding_time_bonus_tiers: list[dict] = Field(default_factory=list)
     can_submit: bool = False
     submission_message: str
 
 
 class StudentChallengeListItem(BaseModel):
     challenge: StudentChallengePublic
-    day_state: Literal["Available", "Pending", "Accepted", "Rejected", "Missed"]
+    day_state: Literal["Available", "Pending", "Accepted", "Rejected", "Missed", "Missing"]
     submission_status: SubmissionStatusLiteral | None = None
     solving_credit_earned: bool
 
@@ -199,7 +223,7 @@ class PaginatedStudentChallengesData(BaseModel):
 
 class StudentChallengeDetailData(BaseModel):
     challenge: StudentChallengePublic
-    day_state: Literal["Available", "Pending", "Accepted", "Rejected", "Missed"]
+    day_state: Literal["Available", "Pending", "Accepted", "Rejected", "Missed", "Missing"]
     submission_status: SubmissionStatusLiteral | None = None
     solving_credit_earned: bool
     can_submit: bool
@@ -220,10 +244,13 @@ class DailyLoginData(BaseModel):
 
 class AdminChallengeItem(BaseModel):
     id: str
-    day_number: int
-    challenge_date: date
+    day_number: int | None = None
+    challenge_date: date | None = None
+    pool_order: int | None = None
+    import_batch_id: str | None = None
+    archived_at: datetime | None = None
     title: str
-    leetcode_number: int
+    leetcode_number: int = 0
     slug: str
     leetcode_url: str
     difficulty: str
@@ -233,6 +260,12 @@ class AdminChallengeItem(BaseModel):
     hint: str
     schedule_status: str
     internal_notes: str
+    input_format: str = ""
+    output_format: str = ""
+    examples: list[dict] = Field(default_factory=list)
+    constraints_text: str = ""
+    supported_languages: list[str] = Field(default_factory=list)
+    starter_code: dict[str, str] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
     created_by_admin_id: str | None = None

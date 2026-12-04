@@ -3,6 +3,51 @@ from typing import Any
 
 HH_MM_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
+DEFAULT_CODING_TIME_BONUS_TIERS: list[dict[str, Any]] = [
+    {
+        "id": "tier-15m",
+        "min_seconds": 0,
+        "max_seconds": 900,
+        "bonus": 10,
+        "label": "0–15 min",
+    },
+    {
+        "id": "tier-30m",
+        "min_seconds": 901,
+        "max_seconds": 1800,
+        "bonus": 8,
+        "label": ">15–30 min",
+    },
+    {
+        "id": "tier-45m",
+        "min_seconds": 1801,
+        "max_seconds": 2700,
+        "bonus": 6,
+        "label": ">30–45 min",
+    },
+    {
+        "id": "tier-60m",
+        "min_seconds": 2701,
+        "max_seconds": 3600,
+        "bonus": 4,
+        "label": ">45–60 min",
+    },
+    {
+        "id": "tier-90m",
+        "min_seconds": 3601,
+        "max_seconds": 5400,
+        "bonus": 2,
+        "label": ">60–90 min",
+    },
+    {
+        "id": "tier-over",
+        "min_seconds": 5401,
+        "max_seconds": None,
+        "bonus": 0,
+        "label": ">90 min",
+    },
+]
+
 
 def parse_hhmm_to_minutes(value: str) -> int:
     """Convert HH:MM (24-hour) to minute offset 0..1439, raising ValueError if invalid."""
@@ -15,46 +60,93 @@ def parse_hhmm_to_minutes(value: str) -> int:
     return hours * 60 + minutes
 
 
-def validate_time_bonus_intervals_config(intervals: Any, *, require_full_day: bool = True) -> list[dict]:
-    """Validate non-overlapping, valid time-bonus intervals (and full 24h contiguous coverage by default)."""
-    if not isinstance(intervals, list) or len(intervals) == 0:
-        raise ValueError("time_bonus_intervals_json must be a non-empty list.")
+def validate_time_bonus_intervals_config(intervals: Any, *, require_full_day: bool = False) -> list[dict]:
+    """Legacy interval container sanitizer; old hourly bonus scoring has been discontinued."""
+    if intervals is None:
+        return []
+    if not isinstance(intervals, list):
+        raise ValueError("time_bonus_intervals_json must be a list.")
+    _ = require_full_day
+    return [dict(item) for item in intervals if isinstance(item, dict)]
 
-    parsed: list[tuple[int, int, dict]] = []
-    for idx, item in enumerate(intervals):
-        if not isinstance(item, dict):
-            raise ValueError(f"Interval at index {idx} must be an object.")
-        start_str = item.get("startTime")
-        end_str = item.get("endTime")
-        bonus = item.get("bonus")
-        start_min = parse_hhmm_to_minutes(str(start_str))
-        end_min = parse_hhmm_to_minutes(str(end_str))
-        if start_min > end_min:
-            raise ValueError(f"Interval {start_str}–{end_str} has startTime after endTime.")
-        if not isinstance(bonus, int) or isinstance(bonus, bool) or bonus < 0:
-            raise ValueError(f"Interval {start_str}–{end_str} must have non-negative integer bonus.")
-        parsed.append((start_min, end_min, dict(item)))
 
-    parsed.sort(key=lambda entry: entry[0])
-    for i in range(1, len(parsed)):
-        prev_start, prev_end, _ = parsed[i - 1]
-        cur_start, cur_end, _ = parsed[i]
-        if cur_start <= prev_end:
+def _format_tier_label(min_sec: int, max_sec: int | None) -> str:
+    if min_sec == 0 and max_sec is not None and max_sec % 60 == 0:
+        return f"0–{max_sec // 60} min"
+    if max_sec is None:
+        prev_min = max(0, (min_sec - 1) // 60)
+        return f">{prev_min} min"
+    low_m = max(0, (min_sec - 1) // 60)
+    high_m = (max_sec + 59) // 60
+    return f">{low_m}–{high_m} min" if min_sec > 0 else f"0–{high_m} min"
+
+
+def validate_coding_time_bonus_tiers_config(tiers: Any) -> list[dict]:
+    """
+    Validate disjoint, contiguous coding active-time bonus tiers in seconds.
+    Rules:
+    - Non-empty list
+    - Each tier has integer min_seconds >= 0, optional integer max_seconds >= min_seconds, integer bonus >= 0
+    - Sorted by min_seconds: first tier must start at 0 seconds
+    - Intermediate tiers must have non-null max_seconds and next.min_seconds == prev.max_seconds + 1 (no overlaps, no gaps)
+    - Open-ended tier (max_seconds=None) is allowed only as the final tier
+    """
+    if not isinstance(tiers, list) or len(tiers) == 0:
+        raise ValueError("coding_time_bonus_tiers must contain at least one active-time tier.")
+
+    cleaned: list[dict[str, Any]] = []
+    for idx, raw in enumerate(tiers):
+        if not isinstance(raw, dict):
+            raise ValueError(f"Tier at index {idx} must be an object.")
+        min_s = raw.get("min_seconds")
+        max_s = raw.get("max_seconds")
+        bonus = raw.get("bonus")
+
+        if not isinstance(min_s, int) or isinstance(min_s, bool) or min_s < 0:
+            raise ValueError(f"Tier {idx + 1}: min_seconds must be a non-negative integer.")
+        if max_s is not None:
+            if not isinstance(max_s, int) or isinstance(max_s, bool) or max_s < min_s:
+                raise ValueError(
+                    f"Tier {idx + 1}: max_seconds must be >= min_seconds ({min_s})."
+                )
+        if not isinstance(bonus, int) or isinstance(bonus, bool) or bonus < 0 or bonus > 10000:
+            raise ValueError(f"Tier {idx + 1}: bonus must be an integer between 0 and 10000.")
+
+        label = str(raw.get("label") or "").strip() or _format_tier_label(min_s, max_s)
+        tier_id = str(raw.get("id") or "").strip() or f"tier-{idx + 1}"
+        cleaned.append(
+            {
+                "id": tier_id,
+                "min_seconds": min_s,
+                "max_seconds": max_s,
+                "bonus": bonus,
+                "label": label,
+            }
+        )
+
+    cleaned.sort(key=lambda item: (item["min_seconds"], item["max_seconds"] or 10**12))
+    if cleaned[0]["min_seconds"] != 0:
+        raise ValueError("First coding active-time tier must begin at 0 seconds (0 min).")
+
+    for i in range(len(cleaned) - 1):
+        cur = cleaned[i]
+        nxt = cleaned[i + 1]
+        if cur["max_seconds"] is None:
             raise ValueError(
-                f"Overlapping time bonus intervals: {prev_start}..{prev_end} and {cur_start}..{cur_end}."
+                f"Overlapping range: open-ended tier '{cur['label']}' cannot be followed by '{nxt['label']}'."
             )
-        if require_full_day and cur_start != prev_end + 1:
+        expected_next = cur["max_seconds"] + 1
+        if nxt["min_seconds"] < expected_next:
             raise ValueError(
-                f"Gap detected between minute {prev_end} and minute {cur_start} in 24-hour bonus schedule."
+                f"Overlapping coding-time bonus tiers: '{cur['label']}' and '{nxt['label']}'."
+            )
+        if nxt["min_seconds"] > expected_next:
+            raise ValueError(
+                f"Gap detected between '{cur['label']}' and '{nxt['label']}' "
+                f"(expected next tier to start at {expected_next}s)."
             )
 
-    if require_full_day:
-        if parsed[0][0] != 0 or parsed[-1][1] != 1439:
-            raise ValueError(
-                "24-hour time bonus schedule must cover 00:00 through 23:59 contiguously."
-            )
-
-    return [entry[2] for entry in parsed]
+    return cleaned
 
 
 def validate_streak_milestones_config(milestones: Any) -> list[dict]:

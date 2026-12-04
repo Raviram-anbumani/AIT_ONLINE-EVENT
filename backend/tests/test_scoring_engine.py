@@ -165,10 +165,10 @@ def test_difficulty_points_and_pending_rejected_zero_and_reprocess_idempotency(
         lc_sub_id="100002",
     )
     assert med_acc["awarded_difficulty_points"] == 20
-    assert med_acc["awarded_time_bonus"] == 12
+    assert med_acc["awarded_time_bonus"] == 0
     assert med_acc["scoring_config_version"] == 1
 
-    # Easy (Day 3 at 08:00 IST -> 10 diff + 16 time = 26)
+    # Easy (Day 3 outside Coding Arena -> 10 diff + 0 active time = 10)
     easy_acc = _submit_and_accept_day(
         client,
         student_token=stu_token,
@@ -178,9 +178,9 @@ def test_difficulty_points_and_pending_rejected_zero_and_reprocess_idempotency(
         lc_sub_id="100003",
     )
     assert easy_acc["awarded_difficulty_points"] == 10
-    assert easy_acc["awarded_time_bonus"] == 16
+    assert easy_acc["awarded_time_bonus"] == 0
 
-    # Hard (Day 5 at 23:00 IST -> 30 diff + 1 time = 31)
+    # Hard (Day 5 outside Coding Arena -> 30 diff + 0 active time = 30)
     hard_acc = _submit_and_accept_day(
         client,
         student_token=stu_token,
@@ -190,7 +190,7 @@ def test_difficulty_points_and_pending_rejected_zero_and_reprocess_idempotency(
         lc_sub_id="100005",
     )
     assert hard_acc["awarded_difficulty_points"] == 30
-    assert hard_acc["awarded_time_bonus"] == 1
+    assert hard_acc["awarded_time_bonus"] == 0
 
     # Reprocessing score_accepted_submission on already-accepted Hard submission awards 0 duplicates
     comp_settings = db_session.scalar(select(CompetitionSettings).limit(1))
@@ -207,39 +207,93 @@ def test_difficulty_points_and_pending_rejected_zero_and_reprocess_idempotency(
     )
     db_session.commit()
     after_pts = get_student_point_breakdown(db_session, student_id=student.id).total_points
-    assert before_pts == after_pts == 89  # (20+12) + (10+16) + (30+1)
+    assert before_pts == after_pts == 60  # 20 + 10 + 30
 
 
 def test_time_bonus_hourly_slots_utc_conversion_and_next_day_verification(
     client: TestClient, db_session: Session
 ) -> None:
+    """Verify hourly bonus is removed and Coding Active-Time Bonus awards strictly from active arena solving time."""
+    from app.models.coding_session import CodingSession
+
     seed_core_reference_data(db_session)
     student, stu_token = _create_student_and_token(
         client, db_session, student_id="stu-tb-1", email="tb@svce.ac.in", reg_no="2023TB001"
     )
     _, admin_token = _create_super_admin_and_token(client, db_session)
 
-    # Test 00:00 (+24), 08:00 (+16), 12:00 (+12), 18:00 (+6), 23:00 (+1), 23:59:59 (+1)
-    # Including explicit UTC input converted to IST & next-day verification preserving original time!
-    cases = [
-        (1, datetime(2026, 11, 30, 18, 30, 0, tzinfo=timezone.utc), datetime(2026, 12, 2, 15, 0, 0, tzinfo=IST), 24),  # Dec 1 00:00 IST, verified next day
-        (2, datetime(2026, 12, 2, 8, 0, 0, tzinfo=IST), datetime(2026, 12, 2, 10, 0, 0, tzinfo=IST), 16),
-        (4, datetime(2026, 12, 4, 12, 0, 0, tzinfo=IST), datetime(2026, 12, 5, 1, 0, 0, tzinfo=IST), 12),
-        (6, datetime(2026, 12, 6, 18, 0, 0, tzinfo=IST), datetime(2026, 12, 7, 1, 0, 0, tzinfo=IST), 6),
-        (8, datetime(2026, 12, 8, 23, 0, 0, tzinfo=IST), datetime(2026, 12, 9, 10, 0, 0, tzinfo=IST), 1),
-        (10, datetime(2026, 12, 10, 18, 29, 59, tzinfo=timezone.utc), datetime(2026, 12, 11, 14, 0, 0, tzinfo=IST), 1),  # Dec 10 23:59:59 IST
+    # 1. Submission outside Coding Arena earns 0 hourly bonus regardless of submission hour
+    legacy_acc = _submit_and_accept_day(
+        client,
+        student_token=stu_token,
+        admin_token=admin_token,
+        day=1,
+        submitted_at_ist=datetime(2026, 11, 30, 18, 30, 0, tzinfo=timezone.utc),
+        reviewed_at_ist=datetime(2026, 12, 2, 15, 0, 0, tzinfo=IST),
+        lc_sub_id="200001",
+    )
+    assert legacy_acc["awarded_time_bonus"] == 0
+
+    # 2. Coding Arena submissions award strictly by active coding seconds across all 6 default tiers,
+    #    even when reviewed days later (wait time excluded).
+    tier_cases = [
+        (2, 600, 10),    # 10 min -> 0-15 min tier (+10)
+        (3, 1200, 8),    # 20 min -> >15-30 min tier (+8)
+        (4, 2400, 6),    # 40 min -> >30-45 min tier (+6)
+        (5, 3300, 4),    # 55 min -> >45-60 min tier (+4)
+        (6, 4500, 2),    # 75 min -> >60-90 min tier (+2)
+        (7, 6000, 0),    # 100 min -> >90 min tier (0)
     ]
-    for day, sub_dt, rev_dt, expected_bonus in cases:
-        res = _submit_and_accept_day(
-            client,
-            student_token=stu_token,
-            admin_token=admin_token,
-            day=day,
-            submitted_at_ist=sub_dt,
-            reviewed_at_ist=rev_dt,
-            lc_sub_id=f"200{day:03d}",
+    for day, active_secs, expected_bonus in tier_cases:
+        ch_id = f"dec-day-{day}"
+        sess_id = f"sess-tier-{day}"
+        db_session.add(
+            CodingSession(
+                id=sess_id,
+                student_id=student.id,
+                challenge_id=ch_id,
+                competition_day=day,
+                session_number=1,
+                status="ACTIVE",
+                rules_accepted=True,
+                current_language="python3",
+                active_duration_seconds=active_secs,
+                total_elapsed_seconds=active_secs + 1800,
+                drafts_json={"python3": "class Solution:\n    pass"},
+            )
         )
-        assert res["awarded_time_bonus"] == expected_bonus
+        sub_id = f"sub-tier-{day}"
+        sub_dt = datetime(2026, 12, day, 10, 0, 0, tzinfo=IST)
+        db_session.add(
+            Submission(
+                id=sub_id,
+                student_id=student.id,
+                challenge_id=ch_id,
+                competition_day=day,
+                leetcode_username=student.leetcode_username,
+                submission_mode="coding_arena",
+                coding_session_id=sess_id,
+                programming_language="python3",
+                source_code="class Solution:\n    def solve(self): return 1",
+                status="pending",
+                submitted_at=sub_dt.astimezone(timezone.utc),
+                within_window=True,
+                active_solving_seconds=active_secs,
+                elapsed_seconds_at_submit=active_secs + 1800,
+                attempt_number=1,
+            )
+        )
+        db_session.commit()
+
+        # Verify delayed review (next day) does NOT alter coding active-time bonus
+        with freeze_clock(sub_dt + timedelta(hours=30)):
+            acc_res = client.post(
+                f"/api/v1/admin/submissions/{sub_id}/accept",
+                headers={"Authorization": f"Bearer {admin_token}"},
+                json={},
+            )
+            assert acc_res.status_code == 200, acc_res.text
+            assert acc_res.json()["data"]["awarded_time_bonus"] == expected_bonus
 
     # Client-supplied timestamp rejected on submit
     with freeze_clock(datetime(2026, 12, 12, 12, 0, 0, tzinfo=IST)):
@@ -429,11 +483,11 @@ def test_achievements_student_dashboard_summary_and_completion_bonus_toggle(
         assert dash["current_streak"] == 30
         assert dash["longest_streak"] == 30
         assert dash["difficulty_points"] == 30
-        assert dash["time_bonus_points"] == 15
+        assert dash["time_bonus_points"] == 0
         assert dash["daily_login_points"] == 2
         assert dash["streak_bonus_points"] == 150
         assert dash["completion_bonus_points"] == 0
-        assert dash["total_points"] == 30 + 15 + 2 + 150
+        assert dash["total_points"] == 30 + 0 + 2 + 150
         badge_ids = {b["badge_id"] for b in dash["earned_achievements"]}
         assert badge_ids == {
             "first-blood",
@@ -574,14 +628,14 @@ def test_ledger_immutability_idempotency_rollback_and_config_preservation(
     )
     assert v1_diff_tx is not None and v1_diff_tx.points == 20
 
-    # 3. Validate invalid/missing/overlapping time bonus configs are rejected; valid v2 activation preserves v1 transactions!
+    # 3. Validate invalid/missing/overlapping coding active-time tiers are rejected; valid v2 activation preserves v1 transactions!
     active_cfg = client.get(
         "/api/v1/admin/scoring-config",
         headers={"Authorization": f"Bearer {admin_token}"},
     ).json()["data"]
-    full_intervals = active_cfg["time_bonus_intervals"]
+    full_tiers = active_cfg["coding_time_bonus_tiers"]
 
-    # Missing interval rejected
+    # Gapped tier rejected (does not start at 0)
     missing_res = client.post(
         "/api/v1/admin/scoring-config",
         headers={"Authorization": f"Bearer {admin_token}"},
@@ -593,14 +647,15 @@ def test_ledger_immutability_idempotency_rollback_and_config_preservation(
             "completion_bonus": 0,
             "completion_bonus_enabled": False,
             "streak_milestones": active_cfg["streak_milestones"],
-            "time_bonus_intervals": full_intervals[:-1],
+            "coding_time_bonus_enabled": True,
+            "coding_time_bonus_tiers": full_tiers[1:],
         },
     )
     assert missing_res.status_code == 422
 
-    # Overlapping intervals rejected
-    overlapping = list(full_intervals)
-    overlapping[1] = {**overlapping[1], "startTime": "00:30"}
+    # Overlapping tiers rejected
+    overlapping = list(full_tiers)
+    overlapping[1] = {**overlapping[1], "min_seconds": 800}
     overlap_res = client.post(
         "/api/v1/admin/scoring-config",
         headers={"Authorization": f"Bearer {admin_token}"},
@@ -612,7 +667,8 @@ def test_ledger_immutability_idempotency_rollback_and_config_preservation(
             "completion_bonus": 0,
             "completion_bonus_enabled": False,
             "streak_milestones": active_cfg["streak_milestones"],
-            "time_bonus_intervals": overlapping,
+            "coding_time_bonus_enabled": True,
+            "coding_time_bonus_tiers": overlapping,
         },
     )
     assert overlap_res.status_code == 422
@@ -629,7 +685,8 @@ def test_ledger_immutability_idempotency_rollback_and_config_preservation(
             "completion_bonus": 0,
             "completion_bonus_enabled": False,
             "streak_milestones": active_cfg["streak_milestones"],
-            "time_bonus_intervals": full_intervals,
+            "coding_time_bonus_enabled": True,
+            "coding_time_bonus_tiers": full_tiers,
         },
     ).json()["data"]
     assert (

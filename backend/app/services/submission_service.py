@@ -6,6 +6,7 @@ from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.arena_config import LANGUAGE_MAP, MAX_EXITS_PER_CHALLENGE
 from app.core.rbac import AdminRole
 from app.core.time_ist import (
     compute_competition_context,
@@ -16,6 +17,7 @@ from app.core.time_ist import (
 from app.models.admin import Admin
 from app.models.audit_log import AuditLog
 from app.models.challenge import Challenge
+from app.models.coding_session import CodingSession, CodingSessionEvent
 from app.models.notification import Notification
 from app.models.student import Student
 from app.models.student_activity import StudentActivity
@@ -44,28 +46,94 @@ def _role_display_label(role: str) -> str:
     return "Super Admin" if role == AdminRole.SUPER_ADMIN.value else "Club Admin"
 
 
+def _verification_status_label(raw_status: str) -> str:
+    if raw_status == "accepted":
+        return "ACCEPTED"
+    if raw_status == "rejected":
+        return "REJECTED"
+    if raw_status == "superseded":
+        return "SUPERSEDED"
+    return "PENDING_REVIEW"
+
+
+def _resolve_submission_competition_date(
+    submission: Submission,
+    challenge: Challenge | None,
+    comp_settings=None,
+) -> date | None:
+    if challenge is not None and challenge.challenge_date is not None:
+        return challenge.challenge_date
+    if (
+        comp_settings is not None
+        and comp_settings.start_date is not None
+        and comp_settings.end_date is not None
+        and submission.competition_day >= 1
+    ):
+        total_days = (comp_settings.end_date - comp_settings.start_date).days + 1
+        if submission.competition_day <= total_days:
+            return comp_settings.start_date + timedelta(days=int(submission.competition_day) - 1)
+    return None
+
+
 def _to_student_submission_item(
     submission: Submission,
     *,
     challenge: Challenge,
     tz_name: str,
+    comp_settings=None,
+    scoring_config=None,
 ) -> StudentSubmissionItem:
     submitted_utc = ensure_utc(submission.submitted_at)
     reviewed_utc = ensure_utc(submission.reviewed_at) if submission.reviewed_at else None
+
+    if submission.status == "accepted":
+        exp_diff = int(submission.awarded_difficulty_points or 0)
+        exp_time = int(submission.awarded_time_bonus or 0)
+    elif submission.status in ("rejected", "superseded"):
+        exp_diff = 0
+        exp_time = 0
+    elif scoring_config is not None and comp_settings is not None:
+        exp_diff = resolve_difficulty_points(challenge.difficulty, scoring_config)
+        exp_time = calculate_time_bonus_from_config(
+            submitted_utc,
+            challenge.challenge_date,
+            comp_settings=comp_settings,
+            scoring_config=scoring_config,
+            within_window=bool(submission.within_window),
+            active_coding_seconds=(
+                int(submission.active_solving_seconds or 0)
+                if submission.submission_mode == "coding_arena"
+                else None
+            ),
+        )
+    else:
+        exp_diff = 0
+        exp_time = 0
+
     return StudentSubmissionItem(
         id=submission.id,
         challenge_id=submission.challenge_id,
         challenge_title=challenge.title,
         difficulty=challenge.difficulty,
         competition_day=submission.competition_day,
-        competition_date=challenge.challenge_date,
-        submission_url=submission.submission_url,
-        leetcode_submission_id=submission.leetcode_submission_id,
+        competition_date=_resolve_submission_competition_date(
+            submission, challenge, comp_settings
+        ),
+        submission_mode=submission.submission_mode or "coding_arena",  # type: ignore[arg-type]
+        coding_session_id=submission.coding_session_id,
+        programming_language=submission.programming_language,
+        source_code=submission.source_code,
         attempt_number=submission.attempt_number,
         status=submission.status,  # type: ignore[arg-type]
+        verification_status=_verification_status_label(submission.status),  # type: ignore[arg-type]
+        is_latest=bool(getattr(submission, "is_latest", True)),
+        superseded_by_id=getattr(submission, "superseded_by_id", None),
         submitted_at=submitted_utc,
         submitted_at_ist=to_competition_tz(submitted_utc, tz_name),
         within_window=submission.within_window,
+        active_solving_seconds=int(submission.active_solving_seconds or 0),
+        elapsed_seconds_at_submit=int(submission.elapsed_seconds_at_submit or 0),
+        exit_count_at_submit=int(submission.exit_count_at_submit or 0),
         reviewed_at=reviewed_utc,
         reviewed_at_ist=(
             to_competition_tz(reviewed_utc, tz_name) if reviewed_utc is not None else None
@@ -75,6 +143,9 @@ def _to_student_submission_item(
         ),
         awarded_difficulty_points=submission.awarded_difficulty_points,
         awarded_time_bonus=submission.awarded_time_bonus,
+        expected_difficulty_points=exp_diff,
+        expected_time_bonus=exp_time,
+        expected_solve_total=exp_diff + exp_time,
         scoring_config_version=submission.scoring_config_version,
     )
 
@@ -85,6 +156,8 @@ def _to_admin_submission_item(
     tz_name: str,
     comp_settings=None,
     scoring_config=None,
+    exits_used: int | None = None,
+    version_count: int = 1,
 ) -> AdminSubmissionItem:
     submitted_utc = ensure_utc(submission.submitted_at)
     reviewed_utc = ensure_utc(submission.reviewed_at) if submission.reviewed_at else None
@@ -92,7 +165,7 @@ def _to_admin_submission_item(
     if submission.status == "accepted":
         exp_diff = int(submission.awarded_difficulty_points or 0)
         exp_time = int(submission.awarded_time_bonus or 0)
-    elif submission.status == "rejected":
+    elif submission.status in ("rejected", "superseded"):
         exp_diff = 0
         exp_time = 0
     elif scoring_config is not None and comp_settings is not None:
@@ -103,10 +176,40 @@ def _to_admin_submission_item(
             comp_settings=comp_settings,
             scoring_config=scoring_config,
             within_window=bool(submission.within_window),
+            active_coding_seconds=(
+                int(submission.active_solving_seconds or 0)
+                if submission.submission_mode == "coding_arena"
+                else None
+            ),
         )
     else:
         exp_diff = 0
         exp_time = 0
+
+    session = getattr(submission, "coding_session", None)
+    ev_list: list[dict] = []
+    if session is not None and getattr(session, "events", None):
+        for ev in session.events:
+            ev_list.append(
+                {
+                    "id": ev.id,
+                    "event_type": ev.event_type,
+                    "event_timestamp": ensure_utc(ev.event_timestamp).isoformat(),
+                    "event_timestamp_ist": to_competition_tz(
+                        ev.event_timestamp, tz_name
+                    ).isoformat(),
+                    "elapsed_seconds": int(ev.elapsed_seconds_snapshot or 0),
+                    "active_seconds": int(ev.active_seconds_snapshot or 0),
+                    "metadata": ev.metadata_json,
+                }
+            )
+
+    resolved_exits_used = (
+        exits_used
+        if exits_used is not None
+        else int(submission.exit_count_at_submit or 0)
+    )
+    resolved_exits_remaining = max(0, MAX_EXITS_PER_CHALLENGE - resolved_exits_used)
 
     return AdminSubmissionItem(
         id=submission.id,
@@ -116,17 +219,44 @@ def _to_admin_submission_item(
         leetcode_username=submission.leetcode_username,
         challenge_id=submission.challenge_id,
         challenge_title=submission.challenge.title,
+        challenge_leetcode_url=submission.challenge.leetcode_url,
         difficulty=submission.challenge.difficulty,
         competition_day=submission.competition_day,
-        competition_date=submission.challenge.challenge_date,
+        competition_date=_resolve_submission_competition_date(
+            submission, submission.challenge, comp_settings
+        ),
+        submission_mode=submission.submission_mode or "leetcode_url",  # type: ignore[arg-type]
+        coding_session_id=submission.coding_session_id,
+        programming_language=submission.programming_language,
+        source_code=submission.source_code,
         submission_url=submission.submission_url,
         leetcode_submission_id=submission.leetcode_submission_id,
         attempt_number=submission.attempt_number,
         status=submission.status,  # type: ignore[arg-type]
+        verification_status=_verification_status_label(submission.status),  # type: ignore[arg-type]
+        is_latest=bool(getattr(submission, "is_latest", True)),
+        superseded_by_id=getattr(submission, "superseded_by_id", None),
+        version_count=max(1, int(version_count or 1)),
         submitted_at=submitted_utc,
         submitted_at_ist=to_competition_tz(submitted_utc, tz_name),
         within_window=submission.within_window,
         window_override_approved=submission.window_override_approved,
+        active_solving_seconds=int(submission.active_solving_seconds or 0),
+        elapsed_seconds_at_submit=int(submission.elapsed_seconds_at_submit or 0),
+        exit_count_at_submit=int(submission.exit_count_at_submit or 0),
+        student_exits_used=resolved_exits_used,
+        student_exits_remaining=resolved_exits_remaining,
+        session_started_at=(
+            ensure_utc(session.started_at)
+            if session is not None and session.started_at is not None
+            else None
+        ),
+        session_ended_at=(
+            ensure_utc(session.ended_at)
+            if session is not None and session.ended_at is not None
+            else None
+        ),
+        proctoring_events=ev_list,
         reviewed_at=reviewed_utc,
         reviewed_at_ist=(
             to_competition_tz(reviewed_utc, tz_name) if reviewed_utc is not None else None
@@ -268,6 +398,9 @@ def submit_daily_challenge(
         max((sub.attempt_number for sub in existing_attempts), default=0) + 1
     )
 
+    for prev in existing_attempts:
+        prev.is_latest = False
+
     submission = Submission(
         student_id=student.id,
         challenge_id=challenge.id,
@@ -276,6 +409,8 @@ def submit_daily_challenge(
         submission_url=canonical_url,
         leetcode_submission_id=lc_sub_id,
         status="pending",
+        is_latest=True,
+        superseded_by_id=None,
         accepted_day_lock=None,
         submitted_at=authoritative_utc,
         within_window=True,
@@ -351,7 +486,12 @@ def list_student_submissions(
         db.scalars(base_stmt.order_by(*order_clauses).offset(offset).limit(page_size)).all()
     )
     items = [
-        _to_student_submission_item(row, challenge=row.challenge, tz_name=tz_name)
+        _to_student_submission_item(
+            row,
+            challenge=row.challenge,
+            tz_name=tz_name,
+            comp_settings=comp_settings,
+        )
         for row in rows
     ]
     return PaginatedStudentSubmissionsData(
@@ -390,6 +530,7 @@ def get_student_submission_detail(
         submission,
         challenge=submission.challenge,
         tz_name=tz_name,
+        comp_settings=comp_settings,
     )
 
 
@@ -401,6 +542,7 @@ def list_admin_submissions(
     submission_status: str | None = None,
     challenge_date: date | None = None,
     challenge_id: str | None = None,
+    include_history: bool = False,
     sort: str = "oldest_pending",
 ) -> PaginatedAdminSubmissionsData:
     comp_settings = load_competition_settings_or_404(db)
@@ -413,6 +555,7 @@ def list_admin_submissions(
             joinedload(Submission.student),
             joinedload(Submission.challenge),
             joinedload(Submission.reviewed_by_admin),
+            joinedload(Submission.coding_session).joinedload(CodingSession.events),
         )
     )
     count_stmt = (
@@ -420,6 +563,16 @@ def list_admin_submissions(
         .select_from(Submission)
         .join(Submission.challenge)
     )
+
+    if not include_history:
+        base_stmt = base_stmt.where(
+            Submission.is_latest.is_(True),
+            Submission.status != "superseded",
+        )
+        count_stmt = count_stmt.where(
+            Submission.is_latest.is_(True),
+            Submission.status != "superseded",
+        )
 
     if submission_status is not None:
         base_stmt = base_stmt.where(Submission.status == submission_status)
@@ -446,15 +599,51 @@ def list_admin_submissions(
         order_clauses = (pending_priority.asc(), Submission.submitted_at.asc(), Submission.id.asc())
 
     rows = list(
-        db.scalars(base_stmt.order_by(*order_clauses).offset(offset).limit(page_size)).all()
+        db.scalars(base_stmt.order_by(*order_clauses).offset(offset).limit(page_size))
+        .unique()
+        .all()
     )
     active_cfg = load_active_scoring_config(db)
+
+    exits_lookup: dict[tuple[str, str], int] = {}
+    version_count_lookup: dict[tuple[str, int], int] = {}
+    if rows:
+        stu_ids = {r.student_id for r in rows}
+        exit_rows = db.execute(
+            select(
+                CodingSession.student_id,
+                CodingSession.challenge_id,
+                func.count(CodingSession.id),
+            )
+            .where(
+                CodingSession.student_id.in_(stu_ids),
+                CodingSession.status == "EXITED_UNSUCCESSFUL",
+            )
+            .group_by(CodingSession.student_id, CodingSession.challenge_id)
+        ).all()
+        for sid, cid, cnt in exit_rows:
+            exits_lookup[(sid, cid)] = int(cnt or 0)
+
+        ver_rows = db.execute(
+            select(
+                Submission.student_id,
+                Submission.competition_day,
+                func.count(Submission.id),
+            )
+            .where(Submission.student_id.in_(stu_ids))
+            .group_by(Submission.student_id, Submission.competition_day)
+        ).all()
+        for sid, day_num, cnt in ver_rows:
+            version_count_lookup[(sid, int(day_num))] = int(cnt or 1)
+
     items = [
         _to_admin_submission_item(
             row,
             tz_name=tz_name,
             comp_settings=comp_settings,
             scoring_config=active_cfg,
+            exits_used=exits_lookup.get((row.student_id, row.challenge_id), 0),
+            version_count=version_count_lookup.get((row.student_id, row.competition_day), 1),
         )
         for row in rows
     ]
@@ -465,6 +654,67 @@ def list_admin_submissions(
         page_size=page_size,
         total_pages=total_pages,
     )
+
+
+def list_admin_submission_history(
+    db: Session,
+    *,
+    submission_id: str,
+) -> list[AdminSubmissionItem]:
+    """Return every immutable submission version for the same student and competition day."""
+    comp_settings = load_competition_settings_or_404(db)
+    tz_name = comp_settings.timezone or "Asia/Kolkata"
+
+    anchor = db.scalar(
+        select(Submission).where(Submission.id == submission_id)
+    )
+    if anchor is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Submission not found.",
+        )
+
+    rows = list(
+        db.scalars(
+            select(Submission)
+            .options(
+                joinedload(Submission.student),
+                joinedload(Submission.challenge),
+                joinedload(Submission.reviewed_by_admin),
+                joinedload(Submission.coding_session).joinedload(CodingSession.events),
+            )
+            .where(
+                Submission.student_id == anchor.student_id,
+                Submission.competition_day == anchor.competition_day,
+            )
+            .order_by(Submission.attempt_number.desc(), Submission.submitted_at.desc())
+        )
+        .unique()
+        .all()
+    )
+    exits_used = int(
+        db.scalar(
+            select(func.count(CodingSession.id)).where(
+                CodingSession.student_id == anchor.student_id,
+                CodingSession.challenge_id == anchor.challenge_id,
+                CodingSession.status == "EXITED_UNSUCCESSFUL",
+            )
+        )
+        or 0
+    )
+    active_cfg = load_active_scoring_config(db)
+    total_versions = len(rows)
+    return [
+        _to_admin_submission_item(
+            row,
+            tz_name=tz_name,
+            comp_settings=comp_settings,
+            scoring_config=active_cfg,
+            exits_used=exits_used,
+            version_count=total_versions,
+        )
+        for row in rows
+    ]
 
 
 def get_admin_submission_detail(
@@ -481,6 +731,7 @@ def get_admin_submission_detail(
             joinedload(Submission.student),
             joinedload(Submission.challenge),
             joinedload(Submission.reviewed_by_admin),
+            joinedload(Submission.coding_session).joinedload(CodingSession.events),
         )
         .where(Submission.id == submission_id)
     )
@@ -489,12 +740,33 @@ def get_admin_submission_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Submission not found.",
         )
+    exits_used = int(
+        db.scalar(
+            select(func.count(CodingSession.id)).where(
+                CodingSession.student_id == submission.student_id,
+                CodingSession.challenge_id == submission.challenge_id,
+                CodingSession.status == "EXITED_UNSUCCESSFUL",
+            )
+        )
+        or 0
+    )
+    version_count = int(
+        db.scalar(
+            select(func.count(Submission.id)).where(
+                Submission.student_id == submission.student_id,
+                Submission.competition_day == submission.competition_day,
+            )
+        )
+        or 1
+    )
     active_cfg = load_active_scoring_config(db)
     return _to_admin_submission_item(
         submission,
         tz_name=tz_name,
         comp_settings=comp_settings,
         scoring_config=active_cfg,
+        exits_used=exits_used,
+        version_count=version_count,
     )
 
 
@@ -527,6 +799,11 @@ def accept_submission(
             detail="Submission not found.",
         )
 
+    if submission.status == "superseded":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This submission has been superseded by a newer version and cannot be accepted.",
+        )
     if submission.status != "pending":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -644,6 +921,56 @@ def accept_submission(
             )
         )
 
+        # Lock any open CodingSession rows for this student & challenge as COMPLETED_ACCEPTED
+        open_sessions = list(
+            db.scalars(
+                select(CodingSession).where(
+                    CodingSession.student_id == submission.student_id,
+                    CodingSession.challenge_id == submission.challenge_id,
+                    CodingSession.status.in_(("READY", "ACTIVE", "PAUSED")),
+                )
+            ).all()
+        )
+        for open_sess in open_sessions:
+            open_sess.status = "COMPLETED_ACCEPTED"
+            open_sess.last_active_resume_at = None
+            open_sess.ended_at = authoritative_utc
+            db.add(
+                CodingSessionEvent(
+                    session_id=open_sess.id,
+                    student_id=submission.student_id,
+                    challenge_id=submission.challenge_id,
+                    event_type="COMPLETED_ACCEPTED",
+                    event_timestamp=authoritative_utc,
+                    elapsed_seconds_snapshot=int(open_sess.total_elapsed_seconds or 0),
+                    active_seconds_snapshot=int(open_sess.active_duration_seconds or 0),
+                    metadata_json={"accepted_submission_id": submission.id},
+                )
+            )
+
+        # Cleanly supersede any older pending versions for this student+day
+        db.execute(
+            update(Submission)
+            .where(
+                Submission.student_id == submission.student_id,
+                Submission.competition_day == submission.competition_day,
+                Submission.status == "pending",
+                Submission.id != submission.id,
+            )
+            .values(
+                status="superseded",
+                is_latest=False,
+                superseded_by_id=submission.id,
+                accepted_day_lock=None,
+                reviewed_at=authoritative_utc,
+                reviewed_by_admin_id=admin.id,
+                rejection_reason=(
+                    f"Superseded by accepted submission v{submission.attempt_number}."
+                ),
+                updated_at=authoritative_utc,
+            )
+        )
+
         role_label = _role_display_label(admin.role)
         db.add(
             AuditLog(
@@ -656,7 +983,7 @@ def accept_submission(
                 description=(
                     f"{admin.name} accepted Day {submission.competition_day} submission "
                     f"(attempt #{submission.attempt_number}) for {submission.student.reg_no} "
-                    f"(+{score_summary['difficulty_points']} problem, +{score_summary['time_bonus_points']} time bonus)."
+                    f"(+{score_summary['difficulty_points']} problem, +{score_summary['time_bonus_points']} coding-time bonus)."
                 ),
                 reason=reviewer_note,
             )
@@ -671,7 +998,7 @@ def accept_submission(
                 title=f"Day {submission.competition_day} solution accepted (+{total_day_pts} pts).",
                 message=(
                     f"{submission.challenge.title} (+{score_summary['difficulty_points']} problem, "
-                    f"+{score_summary['time_bonus_points']} time bonus) verified and credited."
+                    f"+{score_summary['time_bonus_points']} active-time bonus) verified and credited."
                 ),
                 link="/calendar",
                 is_read=False,
@@ -685,7 +1012,7 @@ def accept_submission(
                 type="accepted",
                 title=(
                     f"Day {submission.competition_day} challenge accepted "
-                    f"(+{score_summary['difficulty_points']} problem, +{score_summary['time_bonus_points']} time bonus)"
+                    f"(+{score_summary['difficulty_points']} problem, +{score_summary['time_bonus_points']} active-time bonus)"
                 ),
                 detail=f"{submission.challenge.title} verified",
                 points=total_day_pts,
@@ -738,6 +1065,11 @@ def reject_submission(
             detail="Submission not found.",
         )
 
+    if submission.status == "superseded":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This submission has been superseded by a newer version and cannot be rejected.",
+        )
     if submission.status != "pending":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -783,14 +1115,34 @@ def reject_submission(
             reason=payload.rejection_reason,
         )
     )
+    exits_used = int(
+        db.scalar(
+            select(func.count(CodingSession.id)).where(
+                CodingSession.student_id == submission.student_id,
+                CodingSession.challenge_id == submission.challenge_id,
+                CodingSession.status == "EXITED_UNSUCCESSFUL",
+            )
+        )
+        or 0
+    )
+    exits_remaining = max(0, MAX_EXITS_PER_CHALLENGE - exits_used)
+    retry_note = (
+        "All 5 coding-arena exits have been used for this challenge."
+        if exits_remaining == 0
+        else (
+            f"Rejection does not consume an exit attempt ({exits_remaining} of "
+            f"{MAX_EXITS_PER_CHALLENGE} exit attempts remaining)."
+        )
+    )
+
     db.add(
         Notification(
             student_id=submission.student_id,
             type="rejected",
-            title=f"Day {submission.competition_day} submission needs attention.",
+            title=f"Day {submission.competition_day} submission rejected.",
             message=(
-                f"{submission.challenge.title} (attempt #{submission.attempt_number}) was rejected: "
-                f"{payload.rejection_reason}"
+                f"{submission.challenge.title} (version #{submission.attempt_number}) was rejected: "
+                f"{payload.rejection_reason} — {retry_note}"
             ),
             link="/today",
             is_read=False,

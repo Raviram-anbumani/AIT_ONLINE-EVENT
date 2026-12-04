@@ -46,8 +46,8 @@ export default function Profile() {
       toast.error('Please enter a valid full name.');
       return;
     }
-    if (form.leetcodeUsername.trim().length < 2 || /\s/.test(form.leetcodeUsername.trim())) {
-      toast.error('Enter a valid LeetCode username without spaces.');
+    if (form.leetcodeUsername.trim() && /\s/.test(form.leetcodeUsername.trim())) {
+      toast.error('Coding handle cannot contain spaces.');
       return;
     }
 
@@ -83,9 +83,11 @@ export default function Profile() {
                 <Building2 className="h-3.5 w-3.5" />
                 {user?.college}
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#F6F7FC] px-3 py-1.5 text-xs font-bold text-[#252640] border border-[#E9E9F2]">
-                <Code2 className="h-3.5 w-3.5 text-[#7357E8]" />@{user?.leetcodeUsername}
-              </span>
+              {user?.leetcodeUsername && (
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#F6F7FC] px-3 py-1.5 text-xs font-bold text-[#252640] border border-[#E9E9F2]">
+                  <Code2 className="h-3.5 w-3.5 text-[#7357E8]" />@{user.leetcodeUsername}
+                </span>
+              )}
             </div>
           </div>
 
@@ -245,7 +247,7 @@ export default function Profile() {
 
             <div className="sm:col-span-2">
               <label htmlFor="prof-lc" className="mb-1.5 block text-xs font-bold text-[#252640]">
-                LeetCode Username
+                Coding Handle / Nickname <span className="font-medium text-[#777B98]">(Optional)</span>
               </label>
               <div className="relative">
                 <Code2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#777B98]" />

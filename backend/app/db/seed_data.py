@@ -2,6 +2,8 @@
 
 from datetime import date, time
 
+from app.db.validators import DEFAULT_CODING_TIME_BONUS_TIERS
+
 DEFAULT_COMPETITION_DATA = {
     "competition_name": "Decade Dash",
     "tagline": "30 Days. 30 Problems. Endless Progress.",
@@ -18,24 +20,7 @@ DEFAULT_COMPETITION_DATA = {
     "leaderboard_frozen": False,
 }
 
-DEFAULT_TIME_BONUS_INTERVALS = [
-    {
-        "id": f"slot-{hour}",
-        "startTime": f"{hour:02d}:00",
-        "endTime": f"{hour:02d}:59",
-        "label": (
-            "12 AM Slot"
-            if hour == 0
-            else f"{hour} AM Slot"
-            if hour < 12
-            else "12 PM Slot"
-            if hour == 12
-            else f"{hour - 12} PM Slot"
-        ),
-        "bonus": 24 - hour,
-    }
-    for hour in range(24)
-]
+DEFAULT_TIME_BONUS_INTERVALS: list[dict] = []
 
 DEFAULT_STREAK_MILESTONES = [
     {"days": 3, "bonus": 5, "label": "3-day streak milestone"},
@@ -53,6 +38,8 @@ DEFAULT_SCORING_DATA = {
     "completion_bonus": 50,
     "streak_milestones_json": DEFAULT_STREAK_MILESTONES,
     "time_bonus_intervals_json": DEFAULT_TIME_BONUS_INTERVALS,
+    "coding_time_bonus_enabled": True,
+    "coding_time_bonus_tiers_json": DEFAULT_CODING_TIME_BONUS_TIERS,
     "is_active": True,
 }
 

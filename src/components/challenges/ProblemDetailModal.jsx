@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Calendar, CheckCircle2, ExternalLink, Sparkles, Tag, TimerOff, X } from 'lucide-react';
+import { Calendar, CheckCircle2, Sparkles, Tag, TimerOff, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
 import { formatDecDisplayDate, formatISTTimeString } from '../../utils/dates';
+import { MarkdownContent } from '../common/MarkdownContent';
 import { DifficultyBadge, StatusBadge } from '../common/StatusBadge';
 
 export function ProblemDetailModal({ problem, onClose }) {
@@ -25,7 +26,7 @@ export function ProblemDetailModal({ problem, onClose }) {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 8 }}
           onClick={(e) => e.stopPropagation()}
-          className="relative w-full max-w-xl rounded-3xl border border-[#E9E9F2] bg-white p-6 shadow-2xl sm:p-7"
+          className="relative max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-[#E9E9F2] bg-white p-6 shadow-2xl sm:p-7"
         >
           <button
             type="button"
@@ -39,14 +40,14 @@ export function ProblemDetailModal({ problem, onClose }) {
           <div className="flex flex-wrap items-center gap-2 pr-8">
             <span className="inline-flex items-center gap-1 rounded-full bg-[#EEE9FF] px-3 py-1 text-xs font-bold text-[#5741C8]">
               <Calendar className="h-3.5 w-3.5" />
-              Day {problem.day} • {formatDecDisplayDate(problem.day, { short: true })}
+              Day {problem.day} • {formatDecDisplayDate(problem.day, { short: true }, problem.challengeDate)}
             </span>
             <DifficultyBadge difficulty={problem.difficulty} />
             <StatusBadge status={problem.status} />
           </div>
 
           <h3 className="mt-4 text-2xl font-extrabold text-[#252640]">
-            #{problem.leetcodeNumber}. {problem.title}
+            {problem.title}
           </h3>
 
           <div className="mt-2 flex flex-wrap items-center gap-3 text-xs font-semibold text-[#777B98]">
@@ -57,32 +58,31 @@ export function ProblemDetailModal({ problem, onClose }) {
             <span className="inline-flex items-center gap-1 text-[#A26E00]">
               <Sparkles className="h-3.5 w-3.5" />
               {problem.status === SUBMISSION_STATUS.ACCEPTED
-                ? `+${problem.earnedPoints} total earned (+${problem.earnedDifficultyPoints} diff, +${problem.earnedTimeBonus} time)`
+                ? `+${problem.earnedPoints} total earned (+${problem.earnedDifficultyPoints} diff, +${problem.earnedTimeBonus} active-time bonus)`
                 : `${problem.points} base points`}
             </span>
           </div>
 
-          <p className="mt-4 text-sm leading-relaxed text-[#525573]">{problem.summary}</p>
-
-          <div className="mt-4 rounded-2xl bg-[#F6F7FC] p-4 text-xs text-[#525573]">
-            <strong className="text-[#252640]">Club Strategy Hint:</strong> {problem.hint}
+          <div className="mt-4">
+            <MarkdownContent content={problem.description || problem.summary} />
           </div>
+
+          {problem.hint && (
+            <div className="mt-4 rounded-2xl bg-[#F6F7FC] p-4 text-xs text-[#525573]">
+              <strong className="text-[#252640]">Club Strategy Hint:</strong> {problem.hint}
+            </div>
+          )}
 
           {problem.submission && (
             <div className="mt-4 rounded-2xl border border-[#E9E9F2] bg-white p-4 text-xs">
               <p className="font-bold text-[#252640]">Your Submission Record</p>
               <p className="mt-1 text-[#777B98]">
                 Submitted {formatISTTimeString(problem.submission.submittedAt)} IST
+                {problem.submission.submissionMode === 'coding_arena' &&
+                problem.submission.programmingLanguage
+                  ? ` • Coding Arena (${problem.submission.programmingLanguage.toUpperCase()})`
+                  : ''}
               </p>
-              <a
-                href={problem.submission.submissionUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-1 inline-flex items-center gap-1 break-all font-bold text-[#7357E8] hover:underline"
-              >
-                {problem.submission.submissionUrl}
-                <ExternalLink className="h-3 w-3 shrink-0" />
-              </a>
             </div>
           )}
 
@@ -90,29 +90,20 @@ export function ProblemDetailModal({ problem, onClose }) {
             <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#FFC7C4] bg-[#FFEBE9]/75 px-4 py-3 text-xs font-semibold text-[#9F332F]">
               <TimerOff className="mt-0.5 h-4 w-4 shrink-0 text-[#C8433E]" />
               <span>
-                This challenge&apos;s submission window has ended. Solve it on LeetCode for independent practice — points and streaks remain locked.
+                This challenge&apos;s submission window has ended. Points and streaks for this day are closed.
               </span>
             </div>
           )}
 
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <a
-              href={problem.leetcodeUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-4 py-2.5 text-xs font-bold text-[#252640] transition hover:bg-[#EEE9FF]/60"
-            >
-              <span>{isMissedOrClosed ? 'Practice on LeetCode' : 'Open on LeetCode'}</span>
-              <ExternalLink className="h-3.5 w-3.5 text-[#7357E8]" />
-            </a>
+          <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
             {problem.isToday && problem.isWindowOpen && problem.status !== SUBMISSION_STATUS.ACCEPTED && (
               <Link
                 to="/today"
                 onClick={onClose}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl btn-primary-gradient px-4 py-2.5 text-xs font-bold text-white shadow-sm"
+                className="inline-flex items-center justify-center gap-2 rounded-xl btn-primary-gradient px-5 py-2.5 text-xs font-bold text-white shadow-sm"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>Open Challenge</span>
+                <span>Open Today&apos;s Challenge</span>
               </Link>
             )}
           </div>

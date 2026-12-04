@@ -7,6 +7,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.arena_config import normalize_enabled_languages
 from app.core.config import get_settings
 from app.core.dev_clock import get_dev_clock_status
 from app.core.rbac import AdminRole
@@ -17,12 +18,14 @@ from app.core.time_ist import (
     get_submission_window_bounds,
 )
 from app.db.validators import (
+    DEFAULT_CODING_TIME_BONUS_TIERS,
+    validate_coding_time_bonus_tiers_config,
     validate_streak_milestones_config,
-    validate_time_bonus_intervals_config,
 )
 from app.models.admin import Admin
 from app.models.audit_log import AuditLog
 from app.models.challenge import Challenge
+from app.models.excel_import_batch import ExcelImportBatch
 from app.models.point_adjustment import PointAdjustment
 from app.models.point_transaction import PointTransaction
 from app.models.scoring_config import ScoringConfig
@@ -32,9 +35,11 @@ from app.schemas.admin_management import (
     AdminAuditLogItem,
     AdminCompetitionSettingsItem,
     AdminCompetitionSettingsUpdateRequest,
+    AdminDailySubmissionPoint,
     AdminDashboardData,
     AdminDateChangePreviewData,
     AdminDateChangePreviewRequest,
+    AdminExcelImportBatchItem,
     AdminPointAdjustmentCreateRequest,
     AdminPointAdjustmentItem,
     AdminScoringConfigCreateRequest,
@@ -51,7 +56,8 @@ from app.services.points_service import (
     load_active_scoring_config,
 )
 from app.services.scoring_service import (
-    calculate_time_bonus_from_config,
+    calculate_coding_active_time_bonus,
+    get_student_challenge_active_seconds,
     resolve_difficulty_points,
 )
 from app.services.streak_service import compute_accepted_streak_metrics
@@ -72,8 +78,13 @@ def _to_scoring_config_item(cfg: ScoringConfig) -> ScoringConfigItem:
         login_points=cfg.login_points,
         completion_bonus=cfg.completion_bonus,
         completion_bonus_enabled=cfg.completion_bonus_enabled,
+        coding_time_bonus_enabled=bool(getattr(cfg, "coding_time_bonus_enabled", True)),
+        coding_time_bonus_tiers=list(
+            getattr(cfg, "coding_time_bonus_tiers_json", None)
+            or DEFAULT_CODING_TIME_BONUS_TIERS
+        ),
         streak_milestones=list(cfg.streak_milestones_json),
-        time_bonus_intervals=list(cfg.time_bonus_intervals_json),
+        time_bonus_intervals=list(cfg.time_bonus_intervals_json or []),
         is_active=cfg.is_active,
         created_at=ensure_utc(cfg.created_at),
         updated_at=ensure_utc(cfg.updated_at),
@@ -155,10 +166,12 @@ def create_scoring_config_version(
     max_version = int(db.scalar(select(func.coalesce(func.max(ScoringConfig.version), 0))) or 0)
     next_version = max_version + 1
 
-    intervals = validate_time_bonus_intervals_config(
-        [item.model_dump() for item in payload.time_bonus_intervals],
-        require_full_day=True,
+    raw_tiers = (
+        [item.model_dump() for item in payload.coding_time_bonus_tiers]
+        if payload.coding_time_bonus_tiers is not None
+        else [dict(t) for t in DEFAULT_CODING_TIME_BONUS_TIERS]
     )
+    tiers = validate_coding_time_bonus_tiers_config(raw_tiers)
     milestones = validate_streak_milestones_config(
         [item.model_dump() for item in payload.streak_milestones]
     )
@@ -171,8 +184,10 @@ def create_scoring_config_version(
         login_points=payload.login_points,
         completion_bonus=payload.completion_bonus,
         completion_bonus_enabled=payload.completion_bonus_enabled,
+        coding_time_bonus_enabled=bool(payload.coding_time_bonus_enabled),
+        coding_time_bonus_tiers_json=tiers,
         streak_milestones_json=milestones,
-        time_bonus_intervals_json=intervals,
+        time_bonus_intervals_json=[],
         is_active=False,
         created_at=authoritative_utc,
         updated_at=authoritative_utc,
@@ -233,8 +248,8 @@ def activate_scoring_config_version(
             detail=f"Scoring configuration version {version} is already active.",
         )
 
-    validate_time_bonus_intervals_config(
-        target.time_bonus_intervals_json, require_full_day=True
+    validate_coding_time_bonus_tiers_config(
+        target.coding_time_bonus_tiers_json or DEFAULT_CODING_TIME_BONUS_TIERS
     )
     validate_streak_milestones_config(target.streak_milestones_json)
 
@@ -553,32 +568,116 @@ def get_admin_dashboard_summary(
     stu_counts = {str(st): int(cnt or 0) for st, cnt in student_status_rows}
     active_students = stu_counts.get("active", 0)
     suspended_students = stu_counts.get("suspended", 0)
-
-    challenge_status_rows = db.execute(
-        select(Challenge.schedule_status, func.count(Challenge.id)).group_by(
-            Challenge.schedule_status
+    active_participants_count = int(
+        db.scalar(
+            select(func.count(func.distinct(Submission.student_id))).where(
+                Submission.status == "accepted"
+            )
         )
-    ).all()
-    ch_counts = {str(st): int(cnt or 0) for st, cnt in challenge_status_rows}
+        or 0
+    )
+
+    scheduled_challenges = int(
+        db.scalar(
+            select(func.count(Challenge.id)).where(
+                Challenge.schedule_status == "scheduled",
+                Challenge.day_number.is_not(None),
+                Challenge.day_number >= 1,
+                Challenge.day_number <= ctx.total_days,
+            )
+        )
+        or 0
+    )
+    draft_challenges = int(
+        db.scalar(
+            select(func.count(Challenge.id)).where(
+                Challenge.schedule_status == "draft",
+                Challenge.day_number.is_not(None),
+                Challenge.day_number >= 1,
+                Challenge.day_number <= ctx.total_days,
+            )
+        )
+        or 0
+    )
+    assigned_challenges = scheduled_challenges + draft_challenges
     published_challenges = 0
     if ctx.visible_max_date is not None:
         published_challenges = int(
             db.scalar(
                 select(func.count(Challenge.id)).where(
                     Challenge.schedule_status == "scheduled",
+                    Challenge.day_number.is_not(None),
+                    Challenge.day_number >= 1,
+                    Challenge.day_number <= ctx.total_days,
                     Challenge.challenge_date >= comp_settings.start_date,
                     Challenge.challenge_date <= ctx.visible_max_date,
                 )
             )
             or 0
         )
+    upcoming_challenges = max(0, scheduled_challenges - published_challenges)
+
+    today_challenge_assigned = False
+    today_challenge_id: str | None = None
+    today_challenge_title: str | None = None
+    today_challenge_status = "unassigned"
+    if ctx.status == "upcoming":
+        today_challenge_status = "upcoming"
+    elif ctx.status == "completed":
+        today_challenge_status = "completed"
+    elif 1 <= ctx.current_day <= ctx.total_days:
+        today_row = db.scalar(
+            select(Challenge).where(
+                Challenge.day_number == ctx.current_day,
+                Challenge.schedule_status.in_(("scheduled", "draft")),
+            )
+        )
+        if today_row is not None:
+            today_challenge_assigned = True
+            today_challenge_id = today_row.id
+            today_challenge_title = today_row.title
+            today_challenge_status = (
+                "draft" if today_row.schedule_status == "draft" else "published"
+            )
 
     sub_status_rows = db.execute(
-        select(Submission.status, func.count(Submission.id)).group_by(
-            Submission.status
+        select(Submission.status, func.count(Submission.id))
+        .where(
+            Submission.is_latest.is_(True),
+            Submission.status != "superseded",
         )
+        .group_by(Submission.status)
     ).all()
     sub_counts = {str(st): int(cnt or 0) for st, cnt in sub_status_rows}
+
+    series_end = min(ctx.total_days, max(ctx.current_day, min(7, ctx.total_days)))
+    series_start = max(1, series_end - 6)
+    day_sub_rows = db.execute(
+        select(
+            Submission.competition_day,
+            Submission.status,
+            func.count(Submission.id),
+        )
+        .where(
+            Submission.competition_day >= series_start,
+            Submission.competition_day <= series_end,
+            Submission.is_latest.is_(True),
+            Submission.status != "superseded",
+        )
+        .group_by(Submission.competition_day, Submission.status)
+    ).all()
+    day_sub_map: dict[tuple[int, str], int] = {
+        (int(d), str(st)): int(cnt or 0) for d, st, cnt in day_sub_rows
+    }
+    daily_submission_series = [
+        AdminDailySubmissionPoint(
+            day=d,
+            accepted=day_sub_map.get((d, "accepted"), 0),
+            pending=day_sub_map.get((d, "pending"), 0),
+            rejected=day_sub_map.get((d, "rejected"), 0),
+        )
+        for d in range(series_start, series_end + 1)
+    ]
 
     total_points_awarded = int(
         db.scalar(select(func.coalesce(func.sum(PointTransaction.points), 0))) or 0
@@ -592,6 +691,10 @@ def get_admin_dashboard_summary(
     recent_sub_rows = list(
         db.scalars(
             select(Submission)
+            .where(
+                Submission.is_latest.is_(True),
+                Submission.status != "superseded",
+            )
             .options(
                 joinedload(Submission.student),
                 joinedload(Submission.challenge),
@@ -599,6 +702,22 @@ def get_admin_dashboard_summary(
             )
             .order_by(Submission.submitted_at.desc())
             .limit(10)
+        ).all()
+    )
+    active_scoring_cfg = load_active_scoring_config(db)
+
+    missing_challenge_slots = max(0, ctx.total_days - assigned_challenges)
+    pool_challenges_count = int(
+        db.scalar(
+            select(func.count(Challenge.id)).where(Challenge.schedule_status == "pool")
+        )
+        or 0
+    )
+    recent_import_rows = list(
+        db.scalars(
+            select(ExcelImportBatch)
+            .order_by(ExcelImportBatch.created_at.desc())
+            .limit(8)
         ).all()
     )
 
@@ -613,16 +732,51 @@ def get_admin_dashboard_summary(
         total_registered_students=active_students + suspended_students,
         active_students=active_students,
         suspended_students=suspended_students,
-        scheduled_challenges=ch_counts.get("scheduled", 0),
-        draft_challenges=ch_counts.get("draft", 0),
+        active_participants_count=active_participants_count,
+        assigned_challenges=assigned_challenges,
+        scheduled_challenges=scheduled_challenges,
+        draft_challenges=draft_challenges,
         published_challenges=published_challenges,
+        upcoming_challenges=upcoming_challenges,
+        missing_challenge_slots=missing_challenge_slots,
+        pool_challenges_count=pool_challenges_count,
+        today_challenge_assigned=today_challenge_assigned,
+        today_challenge_id=today_challenge_id,
+        today_challenge_title=today_challenge_title,
+        today_challenge_status=today_challenge_status,
         pending_submissions=sub_counts.get("pending", 0),
         accepted_submissions=sub_counts.get("accepted", 0),
         rejected_submissions=sub_counts.get("rejected", 0),
+        total_problems_solved=sub_counts.get("accepted", 0),
         total_points_awarded=total_points_awarded,
+        daily_submission_series=daily_submission_series,
         recent_admin_activity=[_to_audit_log_item(row) for row in recent_audit_rows],
         recent_submissions=[
-            _to_admin_submission_item(row, tz_name=tz_name) for row in recent_sub_rows
+            _to_admin_submission_item(
+                row,
+                tz_name=tz_name,
+                comp_settings=comp_settings,
+                scoring_config=active_scoring_cfg,
+            )
+            for row in recent_sub_rows
+        ],
+        recent_imports=[
+            AdminExcelImportBatchItem(
+                id=b.id,
+                filename=b.filename,
+                admin_name=b.admin_name,
+                total_non_empty_rows=b.total_non_empty_rows,
+                valid_rows_count=b.valid_rows_count,
+                assigned_count=b.assigned_count,
+                pooled_count=b.pooled_count,
+                replaced_count=b.replaced_count,
+                skipped_conflicts_count=b.skipped_conflicts_count,
+                skipped_invalid_count=b.skipped_invalid_count,
+                missing_slots_remaining=b.missing_slots_remaining,
+                summary_message=b.summary_message,
+                created_at=ensure_utc(b.created_at),
+            )
+            for b in recent_import_rows
         ],
     )
 
@@ -650,6 +804,7 @@ def _to_competition_settings_item(
         event_status=ctx.status,  # type: ignore[arg-type]
         allow_admin_point_adjustments=bool(comp.allow_admin_point_adjustments),
         leaderboard_frozen=bool(comp.leaderboard_frozen),
+        supported_languages=normalize_enabled_languages(comp.supported_languages_json),
         updated_at=ensure_utc(comp.updated_at),
     )
 
@@ -834,9 +989,17 @@ def update_admin_competition_settings(
         comp.allow_admin_point_adjustments = payload.allow_admin_point_adjustments
     if payload.leaderboard_frozen is not None:
         comp.leaderboard_frozen = payload.leaderboard_frozen
+    if payload.supported_languages is not None:
+        comp.supported_languages_json = normalize_enabled_languages(payload.supported_languages)
 
     if dates_changed:
-        all_challenges = list(db.scalars(select(Challenge).order_by(Challenge.day_number.asc())).all())
+        all_challenges = list(
+            db.scalars(
+                select(Challenge)
+                .where(Challenge.day_number.is_not(None))
+                .order_by(Challenge.day_number.asc())
+            ).all()
+        )
         if all_challenges:
             # Pass 1: temporary non-overlapping dates to satisfy unique challenge_date constraint
             for idx, ch in enumerate(all_challenges):
@@ -844,6 +1007,7 @@ def update_admin_competition_settings(
             db.flush()
             # Pass 2: assign aligned competition dates; preserve out-of-range challenges as draft
             for ch in all_challenges:
+                assert ch.day_number is not None
                 ch.challenge_date = new_start + timedelta(days=ch.day_number - 1)
                 if ch.day_number > new_total_days:
                     ch.schedule_status = "draft"
@@ -954,12 +1118,18 @@ def recalculate_scoring_under_active_config(
         if sub.challenge is None:
             continue
         target_diff = resolve_difficulty_points(sub.challenge.difficulty, cfg)
-        target_time = calculate_time_bonus_from_config(
-            ensure_utc(sub.submitted_at),
-            sub.challenge.challenge_date,
-            comp_settings=comp_settings,
-            scoring_config=cfg,
-            within_window=sub.within_window,
+        active_sec = get_student_challenge_active_seconds(
+            db, student_id=sub.student_id, challenge_id=sub.challenge_id
+        )
+        if active_sec == 0 and sub.active_solving_seconds:
+            active_sec = int(sub.active_solving_seconds or 0)
+        has_arena_time = sub.submission_mode == "coding_arena" or active_sec > 0
+        target_time = (
+            calculate_coding_active_time_bonus(
+                active_sec, scoring_config=cfg, within_window=sub.within_window
+            )
+            if has_arena_time
+            else 0
         )
         current_awarded = tx_by_sub.get(sub.id, 0)
         delta = (target_diff + target_time) - current_awarded

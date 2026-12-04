@@ -168,7 +168,7 @@ def student_visible_challenges(
     db: Annotated[Session, Depends(get_db)],
     now_utc: Annotated[datetime, Depends(get_authoritative_now)],
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=10, ge=1, le=50),
+    page_size: int = Query(default=10, ge=1, le=366),
     difficulty: Literal["Easy", "Medium", "Hard"] | None = Query(default=None),
     day_status: str | None = Query(default=None, alias="status"),
     order: Literal["asc", "desc"] = Query(default="desc"),

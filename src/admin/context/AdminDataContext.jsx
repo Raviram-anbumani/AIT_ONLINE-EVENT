@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { notifyClockUpdated, useCountdown } from '../../hooks/useCountdown';
 import { apiRequest } from '../../services/apiClient';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
@@ -20,6 +20,7 @@ const DEFAULT_COMPETITION_SETTINGS = {
   eventStatus: 'active',
   allowAdminPointAdjustments: true,
   leaderboardFrozen: false,
+  supportedLanguages: ['c', 'cpp', 'java', 'python3', 'javascript'],
 };
 
 const AdminDataContext = createContext(null);
@@ -49,6 +50,10 @@ function mapSettingsDto(dto) {
     eventStatus: dto.event_status || 'active',
     allowAdminPointAdjustments: Boolean(dto.allow_admin_point_adjustments),
     leaderboardFrozen: Boolean(dto.leaderboard_frozen),
+    supportedLanguages:
+      Array.isArray(dto.supported_languages) && dto.supported_languages.length > 0
+        ? dto.supported_languages
+        : ['c', 'cpp', 'java', 'python3', 'javascript'],
   };
 }
 
@@ -63,7 +68,9 @@ function mapScoringDto(dto) {
     completionBonus: dto.completion_bonus ?? 0,
     completionBonusEnabled: Boolean(dto.completion_bonus_enabled),
     streakMilestones: dto.streak_milestones || [],
-    timeBonusIntervals: dto.time_bonus_intervals || [],
+    codingTimeBonusEnabled: dto.coding_time_bonus_enabled ?? true,
+    codingTimeBonusTiers: dto.coding_time_bonus_tiers || [],
+    timeBonusIntervals: [],
   });
 }
 
@@ -75,17 +82,17 @@ function computeChallengeDateStr(startDateStr, dayNumber) {
 
 function mapChallengeDto(dto, currentCompDay, subsByDay, scoringCfg = SCORING_CONFIG) {
   const day = dto.day_number;
-  let uiStatus = dto.schedule_status === 'draft' ? 'draft' : 'scheduled';
-  if (dto.schedule_status !== 'draft') {
+  let uiStatus = dto.schedule_status || 'scheduled';
+  if (dto.schedule_status !== 'draft' && dto.schedule_status !== 'pool' && dto.schedule_status !== 'archived' && day != null) {
     if (day < currentCompDay) uiStatus = 'completed';
     else if (day === currentCompDay) uiStatus = 'published';
     else uiStatus = 'scheduled';
   }
-  const daySubs = subsByDay.get(day) || [];
+  const daySubs = day != null ? subsByDay.get(day) || [] : [];
   return {
     id: dto.id,
     day,
-    assigned: true,
+    assigned: day != null,
     status: uiStatus,
     challengeDate: dto.challenge_date,
     title: dto.title,
@@ -99,7 +106,26 @@ function mapChallengeDto(dto, currentCompDay, subsByDay, scoringCfg = SCORING_CO
     summary: dto.description,
     description: dto.description,
     hint: dto.hint,
-    scheduleStatus: dto.schedule_status === 'draft' ? 'Draft' : 'Scheduled',
+    inputFormat: dto.input_format || '',
+    outputFormat: dto.output_format || '',
+    examples: Array.isArray(dto.examples) ? dto.examples : [],
+    constraintsText: dto.constraints_text || '',
+    supportedLanguages:
+      Array.isArray(dto.supported_languages) && dto.supported_languages.length > 0
+        ? dto.supported_languages
+        : ['c', 'cpp', 'java', 'python3', 'javascript'],
+    starterCode: dto.starter_code && typeof dto.starter_code === 'object' ? dto.starter_code : {},
+    scheduleStatus:
+      dto.schedule_status === 'draft'
+        ? 'Draft'
+        : dto.schedule_status === 'pool'
+        ? 'Pool'
+        : dto.schedule_status === 'archived'
+        ? 'Archived'
+        : 'Scheduled',
+    scheduleStatusRaw: dto.schedule_status || 'scheduled',
+    poolOrder: dto.pool_order ?? null,
+    importBatchId: dto.import_batch_id ?? null,
     internalNotes: dto.internal_notes || '',
     submissionStats: {
       total: daySubs.length,
@@ -118,7 +144,16 @@ function buildFullSchedule(
   totalDays = 30,
   scoringCfg = SCORING_CONFIG
 ) {
-  const byDay = new Map(challengeItems.map((c) => [c.day_number, c]));
+  const byDay = new Map(
+    challengeItems
+      .filter(
+        (c) =>
+          c.day_number != null &&
+          c.schedule_status !== 'pool' &&
+          c.schedule_status !== 'archived'
+      )
+      .map((c) => [c.day_number, c])
+  );
   const subsByDay = new Map();
   for (const s of submissionItems) {
     const arr = subsByDay.get(s.day) || [];
@@ -149,6 +184,12 @@ function buildFullSchedule(
         summary: '',
         description: '',
         hint: '',
+        inputFormat: '',
+        outputFormat: '',
+        examples: [],
+        constraintsText: '',
+        supportedLanguages: ['c', 'cpp', 'java', 'python3', 'javascript'],
+        starterCode: {},
         scheduleStatus: 'Unassigned',
         internalNotes: '',
         submissionStats: { total: 0, pending: 0, accepted: 0, rejected: 0 },
@@ -163,6 +204,7 @@ function mapSubmissionDto(dto) {
     pending: SUBMISSION_STATUS.PENDING,
     accepted: SUBMISSION_STATUS.ACCEPTED,
     rejected: SUBMISSION_STATUS.REJECTED,
+    superseded: SUBMISSION_STATUS.SUPERSEDED,
   };
   return {
     id: dto.id,
@@ -175,8 +217,25 @@ function mapSubmissionDto(dto) {
     regNo: dto.student_reg_no,
     department: dto.student_department,
     leetcodeUsername: dto.leetcode_username || '',
+    submissionMode: dto.submission_mode || 'leetcode_url',
+    verificationStatus: dto.verification_status || 'PENDING_REVIEW',
+    programmingLanguage: dto.programming_language || null,
+    sourceCode: dto.source_code || null,
+    codingSessionId: dto.coding_session_id || null,
+    activeSolvingSeconds: dto.active_solving_seconds ?? 0,
+    elapsedSecondsAtSubmit: dto.elapsed_seconds_at_submit ?? 0,
+    exitCountAtSubmit: dto.exit_count_at_submit ?? 0,
+    studentExitsUsed: dto.student_exits_used ?? 0,
+    studentExitsRemaining: dto.student_exits_remaining ?? 5,
+    sessionStartedAt: dto.session_started_at || null,
+    sessionEndedAt: dto.session_ended_at || null,
+    proctoringEvents: Array.isArray(dto.proctoring_events) ? dto.proctoring_events : [],
+    challengeLeetcodeUrl: dto.challenge_leetcode_url || '',
     submissionUrl: dto.submission_url,
     status: statusMap[dto.status] || SUBMISSION_STATUS.PENDING,
+    isLatest: Boolean(dto.is_latest ?? true),
+    supersededById: dto.superseded_by_id || null,
+    versionCount: dto.version_count ?? 1,
     attemptNumber: dto.attempt_number,
     submittedAt: dto.submitted_at,
     submittedAtIst: dto.submitted_at_ist,
@@ -294,114 +353,188 @@ export function AdminDataProvider({ children }) {
   const [settings, setSettings] = useState(DEFAULT_COMPETITION_SETTINGS);
   const [scoringConfig, setScoringConfig] = useState(SCORING_CONFIG);
   const [schedule, setSchedule] = useState([]);
+  const [poolChallenges, setPoolChallenges] = useState([]);
+  const [importHistory, setImportHistory] = useState([]);
   const [submissions, setSubmissions] = useState([]);
   const [students, setStudents] = useState([]);
   const [adjustments, setAdjustments] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [dashboardSummary, setDashboardSummary] = useState(null);
+  const [isLoadingData, setIsLoadingData] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const [failedSlices, setFailedSlices] = useState([]);
   const [dataError, setDataError] = useState(null);
+  const requestSeqRef = useRef(0);
 
   const fetchAllAdminData = useCallback(async () => {
-    if (!adminUser) return;
-    setDataError(null);
-    try {
-      const [
-        settingsRes,
-        scoringRes,
-        challengesRes,
-        subsRes,
-        lbRes,
-        studentsRes,
-        adjRes,
-        annRes,
-        logsRes,
-        dashRes,
-      ] = await Promise.all([
-        apiRequest('/admin/settings', { scope: 'admin' }),
-        apiRequest('/admin/scoring-config', { scope: 'admin' }),
-        apiRequest('/admin/challenges?page=1&page_size=100', { scope: 'admin' }),
-        apiRequest('/admin/submissions?page=1&page_size=100', { scope: 'admin' }),
-        apiRequest('/admin/leaderboard?page=1&page_size=100', { scope: 'admin' }),
-        apiRequest('/admin/students?page=1&page_size=100', { scope: 'admin' }),
-        apiRequest('/admin/point-adjustments?page=1&page_size=100', { scope: 'admin' }),
-        apiRequest('/admin/announcements?page=1&page_size=50', { scope: 'admin' }),
-        apiRequest('/admin/audit-logs?page=1&page_size=100', { scope: 'admin' }),
-        apiRequest('/admin/dashboard', { scope: 'admin' }),
-      ]);
+    if (!adminUser) {
+      setIsLoadingData(false);
+      setFailedSlices([]);
+      setDataError(null);
+      return { ok: false };
+    }
 
-      const mappedSettings = settingsRes?.data
-        ? mapSettingsDto(settingsRes.data)
-        : DEFAULT_COMPETITION_SETTINGS;
-      if (settingsRes?.data) {
-        setSettings(mappedSettings);
-        setServerCompetitionDates({
-          startDate: mappedSettings.startDate,
-          endDate: mappedSettings.endDate,
-          conclusionDate: mappedSettings.conclusionDate,
-        });
+    const reqId = ++requestSeqRef.current;
+    setIsLoadingData(true);
+    setDataError(null);
+
+    const sliceSpecs = [
+      { key: 'settings', label: 'Competition Settings', req: apiRequest('/admin/settings', { scope: 'admin' }) },
+      { key: 'scoring', label: 'Scoring Config', req: apiRequest('/admin/scoring-config', { scope: 'admin' }) },
+      { key: 'challenges', label: 'Problem Schedule', req: apiRequest('/admin/challenges?page=1&page_size=366', { scope: 'admin' }) },
+      { key: 'pool', label: 'Problem Pool', req: apiRequest('/admin/challenges/pool', { scope: 'admin' }) },
+      { key: 'importHistory', label: 'Import History', req: apiRequest('/admin/challenges/import-history', { scope: 'admin' }) },
+      { key: 'submissions', label: 'Submissions', req: apiRequest('/admin/submissions?page=1&page_size=100', { scope: 'admin' }) },
+      { key: 'leaderboard', label: 'Leaderboard', req: apiRequest('/admin/leaderboard?page=1&page_size=100', { scope: 'admin' }) },
+      { key: 'students', label: 'Students', req: apiRequest('/admin/students?page=1&page_size=100', { scope: 'admin' }) },
+      { key: 'adjustments', label: 'Point Adjustments', req: apiRequest('/admin/point-adjustments?page=1&page_size=100', { scope: 'admin' }) },
+      { key: 'announcements', label: 'Announcements', req: apiRequest('/admin/announcements?page=1&page_size=50', { scope: 'admin' }) },
+      { key: 'auditLogs', label: 'Audit Logs', req: apiRequest('/admin/audit-logs?page=1&page_size=100', { scope: 'admin' }) },
+      { key: 'dashboard', label: 'Dashboard Overview', req: apiRequest('/admin/dashboard', { scope: 'admin' }) },
+    ];
+
+    const settled = await Promise.allSettled(sliceSpecs.map((s) => s.req));
+    if (reqId !== requestSeqRef.current) {
+      return { ok: false, stale: true };
+    }
+
+    const byKey = new Map();
+    const errors = [];
+    const failedKeys = [];
+    settled.forEach((result, idx) => {
+      const spec = sliceSpecs[idx];
+      if (result.status === 'fulfilled') {
+        byKey.set(spec.key, result.value);
+      } else {
+        failedKeys.push(spec.key);
+        const msg = result.reason?.message || 'Request failed.';
+        errors.push(`${spec.label}: ${msg}`);
+      }
+    });
+
+    const settingsRes = byKey.get('settings');
+    const scoringRes = byKey.get('scoring');
+    const challengesRes = byKey.get('challenges');
+    const poolRes = byKey.get('pool');
+    const importHistRes = byKey.get('importHistory');
+    const subsRes = byKey.get('submissions');
+    const lbRes = byKey.get('leaderboard');
+    const studentsRes = byKey.get('students');
+    const adjRes = byKey.get('adjustments');
+    const annRes = byKey.get('announcements');
+    const logsRes = byKey.get('auditLogs');
+    const dashRes = byKey.get('dashboard');
+
+    const mappedSettings = settingsRes?.data
+      ? mapSettingsDto(settingsRes.data)
+      : settings;
+    if (settingsRes?.data) {
+      setSettings(mappedSettings);
+      setServerCompetitionDates({
+        startDate: mappedSettings.startDate,
+        endDate: mappedSettings.endDate,
+        conclusionDate: mappedSettings.conclusionDate,
+      });
+      notifyClockUpdated();
+    }
+
+    const mappedScoring = scoringRes?.data ? mapScoringDto(scoringRes.data) : scoringConfig;
+    if (scoringRes?.data) {
+      setScoringConfig(mappedScoring);
+    }
+
+    const mappedSubs = subsRes?.data?.items
+      ? subsRes.data.items.map(mapSubmissionDto)
+      : submissions;
+    if (subsRes?.data?.items) {
+      setSubmissions(mappedSubs);
+    }
+
+    if (dashRes?.data) {
+      setDashboardSummary(dashRes.data);
+      if (dashRes.data.server_time_ist) {
+        setServerClockSync(dashRes.data.server_time_ist);
         notifyClockUpdated();
       }
-      const mappedScoring = scoringRes?.data ? mapScoringDto(scoringRes.data) : SCORING_CONFIG;
-      if (scoringRes?.data) setScoringConfig(mappedScoring);
-      const mappedSubs = subsRes?.data?.items
-        ? subsRes.data.items.map(mapSubmissionDto)
-        : [];
-      if (subsRes?.data?.items) setSubmissions(mappedSubs);
-      const effDay = dashRes?.data?.current_day ?? currentCompDay;
-      const effTotalDays =
-        dashRes?.data?.total_days ??
-        mappedSettings.totalDays ??
-        computeTotalDays(mappedSettings.startDate, mappedSettings.endDate);
-      if (challengesRes?.data?.items) {
-        setSchedule(
-          buildFullSchedule(
-            challengesRes.data.items,
-            mappedSubs,
-            effDay,
-            mappedSettings.startDate,
-            effTotalDays,
-            mappedScoring
-          )
-        );
-      }
-      if (lbRes?.data?.items) {
-        const stuInfoById = new Map(
-          (studentsRes?.data?.items || []).map((s) => [s.id, s])
-        );
-        const subStatsByStu = new Map();
-        const elapsedDays = Math.min(Math.max(effDay || 0, 0), effTotalDays);
-        for (const sub of mappedSubs) {
-          const cur = subStatsByStu.get(sub.studentId) || { accepted: 0, pending: 0, rejected: 0 };
-          if (sub.status === SUBMISSION_STATUS.ACCEPTED) cur.accepted += 1;
-          else if (sub.status === SUBMISSION_STATUS.PENDING) cur.pending += 1;
-          else if (sub.status === SUBMISSION_STATUS.REJECTED) cur.rejected += 1;
-          subStatsByStu.set(sub.studentId, cur);
-        }
-        setStudents(
-          lbRes.data.items.map((dto) => {
-            const counts = subStatsByStu.get(dto.student_id) || { accepted: 0, pending: 0, rejected: 0 };
-            const missed = Math.max(0, elapsedDays - counts.accepted - counts.pending);
-            return mapLeaderboardStudentDto(dto, stuInfoById.get(dto.student_id) || null, {
-              ...counts,
-              missed,
-            });
-          })
-        );
-      }
-      if (adjRes?.data?.items) setAdjustments(adjRes.data.items.map(mapAdjustmentDto));
-      if (annRes?.data?.items) setAnnouncements(annRes.data.items.map(mapAnnouncementDto));
-      if (logsRes?.data?.items) setAuditLogs(logsRes.data.items.map(mapAuditLogDto));
-      if (dashRes?.data) {
-        setDashboardSummary(dashRes.data);
-        if (dashRes.data.server_time_ist) {
-          setServerClockSync(dashRes.data.server_time_ist);
-          notifyClockUpdated();
-        }
-      }
-    } catch (err) {
-      setDataError(err?.message || 'Unable to refresh admin data from server.');
+    } else if (failedKeys.includes('dashboard')) {
+      setDashboardSummary(null);
     }
+
+    const effDay = dashRes?.data?.current_day ?? currentCompDay;
+    const effTotalDays =
+      dashRes?.data?.total_days ??
+      mappedSettings.totalDays ??
+      computeTotalDays(mappedSettings.startDate, mappedSettings.endDate);
+
+    const subsByDayMap = new Map();
+    for (const s of mappedSubs) {
+      const arr = subsByDayMap.get(s.day) || [];
+      arr.push(s);
+      subsByDayMap.set(s.day, arr);
+    }
+
+    if (challengesRes?.data?.items) {
+      setSchedule(
+        buildFullSchedule(
+          challengesRes.data.items,
+          mappedSubs,
+          effDay,
+          mappedSettings.startDate,
+          effTotalDays,
+          mappedScoring
+        )
+      );
+    }
+
+    if (Array.isArray(poolRes?.data)) {
+      setPoolChallenges(
+        poolRes.data.map((dto) => mapChallengeDto(dto, effDay, subsByDayMap, mappedScoring))
+      );
+    }
+    if (Array.isArray(importHistRes?.data)) {
+      setImportHistory(importHistRes.data);
+    }
+
+    if (lbRes?.data?.items) {
+      const stuInfoById = new Map(
+        (studentsRes?.data?.items || []).map((s) => [s.id, s])
+      );
+      const subStatsByStu = new Map();
+      const elapsedDays = Math.min(Math.max(effDay || 0, 0), effTotalDays);
+      for (const sub of mappedSubs) {
+        const cur = subStatsByStu.get(sub.studentId) || { accepted: 0, pending: 0, rejected: 0 };
+        if (sub.status === SUBMISSION_STATUS.ACCEPTED) cur.accepted += 1;
+        else if (sub.status === SUBMISSION_STATUS.PENDING) cur.pending += 1;
+        else if (sub.status === SUBMISSION_STATUS.REJECTED) cur.rejected += 1;
+        subStatsByStu.set(sub.studentId, cur);
+      }
+      setStudents(
+        lbRes.data.items.map((dto) => {
+          const counts = subStatsByStu.get(dto.student_id) || { accepted: 0, pending: 0, rejected: 0 };
+          const missed = Math.max(0, elapsedDays - counts.accepted - counts.pending);
+          return mapLeaderboardStudentDto(dto, stuInfoById.get(dto.student_id) || null, {
+            ...counts,
+            missed,
+          });
+        })
+      );
+    }
+
+    if (adjRes?.data?.items) setAdjustments(adjRes.data.items.map(mapAdjustmentDto));
+    if (annRes?.data?.items) setAnnouncements(annRes.data.items.map(mapAnnouncementDto));
+    if (logsRes?.data?.items) setAuditLogs(logsRes.data.items.map(mapAuditLogDto));
+
+    setFailedSlices(failedKeys);
+    if (errors.length > 0) {
+      setDataError(errors.join(' | '));
+    } else {
+      setDataError(null);
+    }
+
+    setHasLoadedOnce(true);
+    setIsLoadingData(false);
+    return { ok: errors.length === 0, failedSlices: failedKeys };
   }, [adminUser]);
 
   useEffect(() => {
@@ -431,31 +564,111 @@ export function AdminDataProvider({ children }) {
       refresh: fetchAllAdminData,
       createProblem: async (payload) => {
         try {
-          const dayNum = Number(payload.day);
-          await apiRequest('/admin/challenges', {
+          const saveToPool = Boolean(payload.saveToPool);
+          const hasDay = !saveToPool && payload.day !== undefined && payload.day !== null && payload.day !== '';
+          const dayNum = hasDay ? Number(payload.day) : null;
+          const res = await apiRequest('/admin/challenges', {
             scope: 'admin',
             method: 'POST',
             body: {
               day_number: dayNum,
-              challenge_date:
-                payload.challengeDate || computeChallengeDateStr(settings.startDate, dayNum),
+              challenge_date: hasDay
+                ? payload.challengeDate || computeChallengeDateStr(settings.startDate, dayNum)
+                : null,
+              save_to_pool: saveToPool,
               title: payload.title,
-              leetcode_number: Number(payload.leetcodeNumber) || dayNum,
-              leetcode_url: payload.leetcodeUrl,
+              leetcode_number:
+                payload.leetcodeNumber !== undefined && payload.leetcodeNumber !== ''
+                  ? Number(payload.leetcodeNumber)
+                  : undefined,
+              leetcode_url: payload.leetcodeUrl || undefined,
               difficulty: payload.difficulty,
               topic: payload.topic,
               estimated_time: payload.estimatedTime || '25 min',
               description: payload.summary || payload.description,
               hint: payload.hint || 'Analyze constraints and edge cases carefully.',
-              schedule_status:
-                String(payload.scheduleStatus).toLowerCase() === 'draft' ? 'draft' : 'scheduled',
+              input_format: payload.inputFormat || '',
+              output_format: payload.outputFormat || '',
+              examples: Array.isArray(payload.examples) ? payload.examples : [],
+              constraints_text: payload.constraintsText || '',
+              supported_languages:
+                Array.isArray(payload.supportedLanguages) && payload.supportedLanguages.length > 0
+                  ? payload.supportedLanguages
+                  : undefined,
+              starter_code:
+                payload.starterCode && typeof payload.starterCode === 'object'
+                  ? payload.starterCode
+                  : undefined,
+              schedule_status: saveToPool
+                ? 'pool'
+                : String(payload.scheduleStatus).toLowerCase() === 'draft'
+                ? 'draft'
+                : 'scheduled',
               internal_notes: payload.internalNotes || '',
             },
           });
           await fetchAllAdminData();
-          return { ok: true };
+          return { ok: true, challenge: res?.data || null };
         } catch (err) {
           return { ok: false, error: err?.message || 'Could not create challenge.' };
+        }
+      },
+      replaceUpcomingDayChallenge: async (day, payload) => {
+        const dayNum = Number(day);
+        try {
+          const res = await apiRequest(`/admin/challenges/days/${dayNum}/replace`, {
+            scope: 'admin',
+            method: 'POST',
+            body: {
+              pool_challenge_id: payload.sourceChallengeId || payload.poolChallengeId || undefined,
+              reason: payload.reason || undefined,
+              title: payload.sourceChallengeId || payload.poolChallengeId ? undefined : payload.title,
+              leetcode_url:
+                payload.sourceChallengeId || payload.poolChallengeId
+                  ? undefined
+                  : payload.leetcodeUrl || undefined,
+              difficulty:
+                payload.sourceChallengeId || payload.poolChallengeId ? undefined : payload.difficulty,
+              topic: payload.sourceChallengeId || payload.poolChallengeId ? undefined : payload.topic,
+              estimated_time:
+                payload.sourceChallengeId || payload.poolChallengeId
+                  ? undefined
+                  : payload.estimatedTime || '25 min',
+              description:
+                payload.sourceChallengeId || payload.poolChallengeId
+                  ? undefined
+                  : payload.summary || payload.description,
+              hint: payload.sourceChallengeId || payload.poolChallengeId ? undefined : payload.hint,
+              input_format:
+                payload.sourceChallengeId || payload.poolChallengeId
+                  ? undefined
+                  : payload.inputFormat,
+              output_format:
+                payload.sourceChallengeId || payload.poolChallengeId
+                  ? undefined
+                  : payload.outputFormat,
+              examples:
+                payload.sourceChallengeId || payload.poolChallengeId ? undefined : payload.examples,
+              constraints_text:
+                payload.sourceChallengeId || payload.poolChallengeId
+                  ? undefined
+                  : payload.constraintsText,
+              supported_languages:
+                payload.sourceChallengeId || payload.poolChallengeId
+                  ? undefined
+                  : payload.supportedLanguages,
+              starter_code:
+                payload.sourceChallengeId || payload.poolChallengeId
+                  ? undefined
+                  : payload.starterCode,
+              internal_notes: payload.internalNotes || undefined,
+              confirm_replace: true,
+            },
+          });
+          await fetchAllAdminData();
+          return { ok: true, challenge: res?.data || null };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not replace upcoming challenge.' };
         }
       },
       editProblem: async (day, payload) => {
@@ -475,6 +688,12 @@ export function AdminDataProvider({ children }) {
               estimated_time: payload.estimatedTime,
               description: payload.summary ?? payload.description,
               hint: payload.hint,
+              input_format: payload.inputFormat,
+              output_format: payload.outputFormat,
+              examples: payload.examples,
+              constraints_text: payload.constraintsText,
+              supported_languages: payload.supportedLanguages,
+              starter_code: payload.starterCode,
               schedule_status: payload.scheduleStatus
                 ? String(payload.scheduleStatus).toLowerCase() === 'draft'
                   ? 'draft'
@@ -556,6 +775,47 @@ export function AdminDataProvider({ children }) {
           return { ok: false, error: err?.message || 'Could not import Excel challenges.' };
         }
       },
+      fetchAdminSubmissionDetail: async (submissionId) => {
+        try {
+          const res = await apiRequest(`/admin/submissions/${submissionId}`, {
+            scope: 'admin',
+          });
+          return { ok: true, submission: mapSubmissionDto(res?.data) };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not load submission detail.' };
+        }
+      },
+      fetchAdminSubmissionHistory: async (submissionId) => {
+        try {
+          const res = await apiRequest(`/admin/submissions/${submissionId}/history`, {
+            scope: 'admin',
+          });
+          const items = Array.isArray(res?.data) ? res.data.map(mapSubmissionDto) : [];
+          return { ok: true, history: items };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not load submission version history.' };
+        }
+      },
+      truncateProblems: async (operationKey, confirmationPhrase) => {
+        const endpoint =
+          operationKey === 'future_problems'
+            ? '/admin/challenges/truncate/future'
+            : '/admin/challenges/truncate/all';
+        try {
+          const res = await apiRequest(endpoint, {
+            scope: 'admin',
+            method: 'POST',
+            body: {
+              confirmation_phrase: confirmationPhrase,
+              confirm_execute: true,
+            },
+          });
+          await fetchAllAdminData();
+          return { ok: true, result: res?.data };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not truncate problems.' };
+        }
+      },
       reviewSubmission: async (submission, payload) => {
         try {
           const isAccept =
@@ -625,12 +885,15 @@ export function AdminDataProvider({ children }) {
             bonus: Number(m.bonus),
             label: m.label || `${m.days}-day streak milestone`,
           }));
-          const cleanIntervals = (nextConfig.timeBonusIntervals || []).map((slot) => ({
-            id: slot.id || undefined,
-            startTime: slot.startTime,
-            endTime: slot.endTime,
-            label: slot.label || undefined,
-            bonus: Number(slot.bonus),
+          const cleanTiers = (nextConfig.codingTimeBonusTiers || []).map((tier, idx) => ({
+            id: tier.id || `tier-${idx + 1}`,
+            min_seconds: Number(tier.min_seconds ?? 0),
+            max_seconds:
+              tier.max_seconds === '' || tier.max_seconds === null || tier.max_seconds === undefined
+                ? null
+                : Number(tier.max_seconds),
+            bonus: Number(tier.bonus ?? 0),
+            label: tier.label || undefined,
           }));
           const created = await apiRequest('/admin/scoring-config', {
             scope: 'admin',
@@ -643,7 +906,9 @@ export function AdminDataProvider({ children }) {
               completion_bonus: Number(nextConfig.completionBonus ?? 0),
               completion_bonus_enabled: Boolean(nextConfig.completionBonusEnabled),
               streak_milestones: cleanMilestones,
-              time_bonus_intervals: cleanIntervals,
+              coding_time_bonus_enabled: Boolean(nextConfig.codingTimeBonusEnabled),
+              coding_time_bonus_tiers: cleanTiers,
+              time_bonus_intervals: [],
             },
           });
           const version = created?.data?.version;
@@ -774,6 +1039,7 @@ export function AdminDataProvider({ children }) {
               event_status: patch.eventStatus,
               allow_admin_point_adjustments: patch.allowAdminPointAdjustments,
               leaderboard_frozen: patch.leaderboardFrozen,
+              supported_languages: patch.supportedLanguages,
               confirm_date_change: Boolean(patch.confirmDateChange),
               reason: summaryNote || patch.reason || undefined,
             },
@@ -808,6 +1074,25 @@ export function AdminDataProvider({ children }) {
           return { ok: false, error: err?.message || 'Could not freeze leaderboard.' };
         }
       },
+      executeDatabaseCleanup: async (operationKey, confirmationPhrase) => {
+        const endpoint =
+          operationKey === 'submissions_and_communications'
+            ? '/admin/settings/cleanup/submissions-and-communications'
+            : '/admin/settings/cleanup/all-student-data';
+        try {
+          const res = await apiRequest(endpoint, {
+            scope: 'admin',
+            method: 'POST',
+            body: {
+              confirmation_phrase: confirmationPhrase,
+            },
+          });
+          await fetchAllAdminData();
+          return { ok: true, result: res?.data };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Database cleanup failed.' };
+        }
+      },
     }),
     [schedule, settings.startDate, fetchAllAdminData]
   );
@@ -837,12 +1122,17 @@ export function AdminDataProvider({ children }) {
       settings,
       scoringConfig,
       schedule,
+      poolChallenges,
+      importHistory,
       submissions,
       students,
       adjustments,
       announcements,
       auditLogs,
       dashboardSummary,
+      isLoadingData,
+      hasLoadedOnce,
+      failedSlices,
       dataError,
       ...actions,
     }),
@@ -857,12 +1147,17 @@ export function AdminDataProvider({ children }) {
       settings,
       scoringConfig,
       schedule,
+      poolChallenges,
+      importHistory,
       submissions,
       students,
       adjustments,
       announcements,
       auditLogs,
       dashboardSummary,
+      isLoadingData,
+      hasLoadedOnce,
+      failedSlices,
       dataError,
       actions,
     ]

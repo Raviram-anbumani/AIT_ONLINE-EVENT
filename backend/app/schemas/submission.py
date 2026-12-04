@@ -125,14 +125,24 @@ class StudentSubmissionItem(BaseModel):
     challenge_title: str
     difficulty: str
     competition_day: int
-    competition_date: date
-    submission_url: str
-    leetcode_submission_id: str | None = None
+    competition_date: date | None = None
+    submission_mode: Literal["leetcode_url", "coding_arena"] = "coding_arena"
+    coding_session_id: str | None = None
+    programming_language: str | None = None
+    source_code: str | None = None
     attempt_number: int
-    status: Literal["pending", "accepted", "rejected"]
+    status: Literal["pending", "accepted", "rejected", "superseded"]
+    verification_status: Literal[
+        "PENDING_REVIEW", "ACCEPTED", "REJECTED", "SUPERSEDED"
+    ] = "PENDING_REVIEW"
+    is_latest: bool = True
+    superseded_by_id: str | None = None
     submitted_at: datetime
     submitted_at_ist: datetime
     within_window: bool
+    active_solving_seconds: int = 0
+    elapsed_seconds_at_submit: int = 0
+    exit_count_at_submit: int = 0
     reviewed_at: datetime | None = None
     reviewed_at_ist: datetime | None = None
     rejection_reason: str | None = None
@@ -160,17 +170,36 @@ class AdminSubmissionItem(BaseModel):
     leetcode_username: str
     challenge_id: str
     challenge_title: str
+    challenge_leetcode_url: str = ""
     difficulty: str
     competition_day: int
-    competition_date: date
-    submission_url: str
+    competition_date: date | None = None
+    submission_mode: Literal["leetcode_url", "coding_arena"] = "leetcode_url"
+    coding_session_id: str | None = None
+    programming_language: str | None = None
+    source_code: str | None = None
+    submission_url: str | None = None
     leetcode_submission_id: str | None = None
     attempt_number: int
-    status: Literal["pending", "accepted", "rejected"]
+    status: Literal["pending", "accepted", "rejected", "superseded"]
+    verification_status: Literal[
+        "PENDING_REVIEW", "ACCEPTED", "REJECTED", "SUPERSEDED"
+    ] = "PENDING_REVIEW"
+    is_latest: bool = True
+    superseded_by_id: str | None = None
+    version_count: int = 1
     submitted_at: datetime
     submitted_at_ist: datetime
     within_window: bool
     window_override_approved: bool
+    active_solving_seconds: int = 0
+    elapsed_seconds_at_submit: int = 0
+    exit_count_at_submit: int = 0
+    student_exits_used: int = 0
+    student_exits_remaining: int = 5
+    session_started_at: datetime | None = None
+    session_ended_at: datetime | None = None
+    proctoring_events: list[dict] = Field(default_factory=list)
     reviewed_at: datetime | None = None
     reviewed_at_ist: datetime | None = None
     reviewed_by_admin_id: str | None = None

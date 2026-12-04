@@ -1,6 +1,13 @@
 import { MotionConfig } from 'framer-motion';
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import {
+  createBrowserRouter,
+  Navigate,
+  Route,
+  RouterProvider,
+  Routes,
+  useLocation,
+} from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AdminAuthProvider, useAdminAuth } from './admin/auth/AdminAuthContext';
 import { AdminDataProvider } from './admin/context/AdminDataContext';
@@ -17,6 +24,7 @@ const Login = lazy(() => import('./pages/Login'));
 const Register = lazy(() => import('./pages/Register'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const TodaysQuest = lazy(() => import('./pages/TodaysQuest'));
+const CodingArena = lazy(() => import('./pages/CodingArena'));
 const ChallengeCalendar = lazy(() => import('./pages/ChallengeCalendar'));
 const AllProblems = lazy(() => import('./pages/AllProblems'));
 const Leaderboard = lazy(() => import('./pages/Leaderboard'));
@@ -105,6 +113,23 @@ function StudentRoutes() {
             <GuestStudentRoute>
               <Register />
             </GuestStudentRoute>
+          }
+        />
+
+        <Route
+          path="/today/arena"
+          element={
+            <ProtectedStudentRoute>
+              <CodingArena />
+            </ProtectedStudentRoute>
+          }
+        />
+        <Route
+          path="/arena/:challengeId"
+          element={
+            <ProtectedStudentRoute>
+              <CodingArena />
+            </ProtectedStudentRoute>
           }
         />
 
@@ -222,14 +247,27 @@ function AppShellRouter() {
   );
 }
 
+function AppRouterRoot() {
+  return (
+    <>
+      <AppShellRouter />
+      <Toaster position="bottom-right" richColors closeButton />
+    </>
+  );
+}
+
+const appRouter = createBrowserRouter([
+  {
+    path: '*',
+    element: <AppRouterRoot />,
+  },
+]);
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ErrorBoundary title="Application Error">
-        <BrowserRouter>
-          <AppShellRouter />
-          <Toaster position="bottom-right" richColors closeButton />
-        </BrowserRouter>
+        <RouterProvider router={appRouter} />
       </ErrorBoundary>
     </MotionConfig>
   );

@@ -10,9 +10,13 @@ from app.db.session import get_db
 from app.models.admin import Admin
 from app.schemas.admin_management import (
     AdminChallengeCreateRequest,
+    AdminChallengeReplaceRequest,
     AdminChallengeUpdateRequest,
+    AdminExcelImportBatchItem,
     AdminExcelImportCommitResult,
     AdminExcelImportPreviewData,
+    AdminTruncateProblemsRequest,
+    AdminTruncateProblemsResult,
 )
 from app.schemas.common import ApiResponse
 from app.schemas.competition import (
@@ -23,6 +27,11 @@ from app.services.admin_challenge_service import (
     create_admin_challenge,
     delete_admin_challenge,
     get_admin_challenge_detail,
+    list_excel_import_batches,
+    list_pool_challenges,
+    replace_upcoming_day_challenge,
+    truncate_all_problems,
+    truncate_future_problems,
     update_admin_challenge,
 )
 from app.services.admin_excel_service import (
@@ -42,9 +51,9 @@ def admin_list_challenges(
     day_number: int | None = Query(default=None, ge=1, le=366),
     challenge_date: date | None = Query(default=None),
     difficulty: Literal["Easy", "Medium", "Hard"] | None = Query(default=None),
-    schedule_status: Literal["scheduled", "draft"] | None = Query(default=None),
+    schedule_status: Literal["scheduled", "draft", "pool", "archived"] | None = Query(default=None),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=30, ge=1, le=100),
+    page_size: int = Query(default=30, ge=1, le=366),
 ) -> ApiResponse[PaginatedAdminChallengesData]:
     data = list_admin_challenges(
         db,
@@ -123,6 +132,100 @@ async def admin_commit_excel_bulk_upload(
         now_utc=now_utc,
         conflict_mode=conflict_mode,
         skip_invalid_rows=skip_invalid_rows,
+    )
+    return ApiResponse(
+        success=True,
+        message=data.summary_message,
+        data=data,
+    )
+
+
+@router.get("/pool", response_model=ApiResponse[list[AdminChallengeItem]])
+def admin_list_problem_pool(
+    _admin: Annotated[Admin, Depends(require_permission(Permission.MANAGE_PROBLEMS))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ApiResponse[list[AdminChallengeItem]]:
+    return ApiResponse(
+        success=True,
+        message="Problem pool retrieved.",
+        data=list_pool_challenges(db),
+    )
+
+
+@router.get("/import-history", response_model=ApiResponse[list[AdminExcelImportBatchItem]])
+def admin_list_import_history(
+    _admin: Annotated[Admin, Depends(require_permission(Permission.MANAGE_PROBLEMS))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ApiResponse[list[AdminExcelImportBatchItem]]:
+    return ApiResponse(
+        success=True,
+        message="Excel import history retrieved.",
+        data=list_excel_import_batches(db),
+    )
+
+
+@router.post("/days/{day_number}/replace", response_model=ApiResponse[AdminChallengeItem])
+def admin_replace_day_challenge(
+    day_number: int,
+    payload: AdminChallengeReplaceRequest,
+    current_admin: Annotated[Admin, Depends(require_permission(Permission.MANAGE_PROBLEMS))],
+    db: Annotated[Session, Depends(get_db)],
+    now_utc: Annotated[datetime, Depends(get_authoritative_now)],
+) -> ApiResponse[AdminChallengeItem]:
+    data = replace_upcoming_day_challenge(
+        db,
+        day_number=day_number,
+        admin=current_admin,
+        payload=payload,
+        now_utc=now_utc,
+    )
+    return ApiResponse(
+        success=True,
+        message=f"Day {day_number} challenge replaced successfully.",
+        data=data,
+    )
+
+
+@router.post(
+    "/truncate/future",
+    response_model=ApiResponse[AdminTruncateProblemsResult],
+)
+def admin_truncate_future_problems(
+    payload: AdminTruncateProblemsRequest,
+    current_admin: Annotated[Admin, Depends(require_permission(Permission.MANAGE_PROBLEMS))],
+    db: Annotated[Session, Depends(get_db)],
+    now_utc: Annotated[datetime, Depends(get_authoritative_now)],
+) -> ApiResponse[AdminTruncateProblemsResult]:
+    data = truncate_future_problems(
+        db,
+        admin=current_admin,
+        confirmation_phrase=payload.confirmation_phrase,
+        confirm_execute=payload.confirm_execute,
+        now_utc=now_utc,
+    )
+    return ApiResponse(
+        success=True,
+        message=data.summary_message,
+        data=data,
+    )
+
+
+@router.post(
+    "/truncate/all",
+    response_model=ApiResponse[AdminTruncateProblemsResult],
+)
+def admin_truncate_all_problems(
+    payload: AdminTruncateProblemsRequest,
+    current_admin: Annotated[Admin, Depends(require_permission(Permission.MANAGE_PROBLEMS))],
+    db: Annotated[Session, Depends(get_db)],
+    now_utc: Annotated[datetime, Depends(get_authoritative_now)],
+) -> ApiResponse[AdminTruncateProblemsResult]:
+    data = truncate_all_problems(
+        db,
+        admin=current_admin,
+        confirmation_phrase=payload.confirmation_phrase,
+        confirm_execute=payload.confirm_execute,
+        now_utc=now_utc,
     )
     return ApiResponse(
         success=True,

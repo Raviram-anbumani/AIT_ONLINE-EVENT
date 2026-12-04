@@ -150,9 +150,9 @@ def test_complete_end_to_end_competition_lifecycle(
             "/api/v1/student/dashboard",
             headers={"Authorization": f"Bearer {stu_token}"},
         ).json()["data"]
-        assert dash_after["total_points"] == 38
+        assert dash_after["total_points"] == 22
         assert dash_after["difficulty_points"] == 20
-        assert dash_after["time_bonus_points"] == 16
+        assert dash_after["time_bonus_points"] == 0
         assert dash_after["daily_login_points"] == 2
         assert dash_after["accepted_challenges_count"] == 1
         assert dash_after["current_rank"] == 1
@@ -161,7 +161,7 @@ def test_complete_end_to_end_competition_lifecycle(
             "/api/v1/student/leaderboard",
             headers={"Authorization": f"Bearer {stu_token}"},
         ).json()["data"]
-        assert lb_res["items"][0]["total_points"] == 38
+        assert lb_res["items"][0]["total_points"] == 22
         assert lb_res["items"][0]["rank"] == 1
 
         ntf_res = client.get(
@@ -190,7 +190,7 @@ def test_complete_end_to_end_competition_lifecycle(
             },
         )
         assert adj_res.status_code == 201
-        assert adj_res.json()["data"]["new_points"] == 43
+        assert adj_res.json()["data"]["new_points"] == 27
 
         frz_res = client.post(
             "/api/v1/admin/leaderboard/freeze",
@@ -199,7 +199,7 @@ def test_complete_end_to_end_competition_lifecycle(
         )
         assert frz_res.status_code == 200
         assert frz_res.json()["data"]["leaderboard_frozen"] is True
-        assert frz_res.json()["data"]["items"][0]["total_points"] == 43
+        assert frz_res.json()["data"]["items"][0]["total_points"] == 27
 
 
 def test_two_student_rejection_resubmission_and_challenge_list_contract(
@@ -265,7 +265,8 @@ def test_two_student_rejection_resubmission_and_challenge_list_contract(
         assert len(ch_items) == 1
         assert ch_items[0]["challenge"]["day_number"] == 1
         assert ch_items[0]["challenge"]["title"]
-        assert ch_items[0]["challenge"]["leetcode_number"]
+        assert "leetcode_number" not in ch_items[0]["challenge"]
+        assert "leetcode_url" not in ch_items[0]["challenge"]
         ch1_id = ch_items[0]["challenge"]["id"]
 
         # Both students submit on Day 1 at 09:15 IST (09:00-09:59 slot -> +14 time bonus)
@@ -306,7 +307,7 @@ def test_two_student_rejection_resubmission_and_challenge_list_contract(
         )
         assert acc_a.status_code == 200
         assert acc_a.json()["data"]["awarded_difficulty_points"] == 20
-        assert acc_a.json()["data"]["awarded_time_bonus"] == 15
+        assert acc_a.json()["data"]["awarded_time_bonus"] == 0
 
         rej_b = client.post(
             f"/api/v1/admin/submissions/{sub_b1_id}/reject",
@@ -340,7 +341,7 @@ def test_two_student_rejection_resubmission_and_challenge_list_contract(
         )
         assert acc_b2.status_code == 200
         assert acc_b2.json()["data"]["awarded_difficulty_points"] == 20
-        assert acc_b2.json()["data"]["awarded_time_bonus"] == 14
+        assert acc_b2.json()["data"]["awarded_time_bonus"] == 0
 
         # History preserves both attempt 1 (rejected) and attempt 2 (accepted)
         hist_b = client.get(
@@ -356,14 +357,14 @@ def test_two_student_rejection_resubmission_and_challenge_list_contract(
             "/api/v1/student/dashboard",
             headers={"Authorization": f"Bearer {tok_b}"},
         ).json()["data"]
-        assert dash_b["total_points"] == 34
+        assert dash_b["total_points"] == 20
         assert dash_b["accepted_challenges_count"] == 1
         assert dash_b["difficulty_points"] == 20
-        assert dash_b["time_bonus_points"] == 14
+        assert dash_b["time_bonus_points"] == 0
 
         lb_items = client.get(
             "/api/v1/student/leaderboard",
             headers={"Authorization": f"Bearer {tok_a}"},
         ).json()["data"]["items"]
-        assert [row["total_points"] for row in lb_items] == [35, 34]
+        assert [row["total_points"] for row in lb_items] == [20, 20]
 

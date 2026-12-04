@@ -28,6 +28,7 @@ from app.services.achievement_service import get_student_achievements_summary
 from app.services.competition_service import load_competition_settings_or_404
 from app.services.points_service import get_student_point_breakdown
 from app.services.streak_service import compute_accepted_streak_metrics
+from app.services.submission_service import _to_student_submission_item
 
 
 def _role_label(role: str) -> str:
@@ -257,28 +258,11 @@ def get_admin_student_detail(
     )
 
     sub_items = [
-        StudentSubmissionItem(
-            id=sub.id,
-            challenge_id=sub.challenge_id,
-            challenge_title=sub.challenge.title,
-            difficulty=sub.challenge.difficulty,
-            competition_day=sub.competition_day,
-            competition_date=sub.challenge.challenge_date,
-            submission_url=sub.submission_url,
-            leetcode_submission_id=sub.leetcode_submission_id,
-            attempt_number=sub.attempt_number,
-            status=sub.status,  # type: ignore[arg-type]
-            submitted_at=ensure_utc(sub.submitted_at),
-            submitted_at_ist=to_competition_tz(sub.submitted_at, tz_name),
-            within_window=sub.within_window,
-            reviewed_at=ensure_utc(sub.reviewed_at) if sub.reviewed_at else None,
-            reviewed_at_ist=(
-                to_competition_tz(sub.reviewed_at, tz_name) if sub.reviewed_at else None
-            ),
-            rejection_reason=sub.rejection_reason if sub.status == "rejected" else None,
-            awarded_difficulty_points=sub.awarded_difficulty_points,
-            awarded_time_bonus=sub.awarded_time_bonus,
-            scoring_config_version=sub.scoring_config_version,
+        _to_student_submission_item(
+            sub,
+            challenge=sub.challenge,
+            tz_name=tz_name,
+            comp_settings=comp_settings,
         )
         for sub in sub_rows
     ]

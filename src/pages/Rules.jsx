@@ -14,7 +14,14 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useChallenges } from '../context/ChallengeContext';
+import {
+  CODING_ASSESSMENT_RULES,
+  CODING_TIME_BONUS_RULES,
+  LATEST_SUBMISSION_RULE_BODY,
+  LATEST_SUBMISSION_RULE_TITLE,
+} from '../utils/arenaConstants';
 import { SEASON_CONFIG } from '../utils/dates';
+import { DEFAULT_CODING_TIME_BONUS_TIERS } from '../utils/scoring';
 
 export default function Rules() {
   const { scoringConfig, competitionInfo, totalDays } = useChallenges();
@@ -32,25 +39,25 @@ export default function Rules() {
       id: 'overview',
       title: '1. Event Overview & Confidentiality',
       icon: BookOpen,
-      body: `${eventName} runs from ${startDateLabel} to ${endDateLabel} (${totalDays} competition days). The coding club publishes one curated LeetCode challenge per competition day. Future challenge problems stay strictly confidential until 12:00 AM IST on their scheduled day.`,
+      body: `${eventName} runs from ${startDateLabel} to ${endDateLabel} (${totalDays} competition days). The coding club publishes one challenge per competition day directly on Decade Dash. Future challenge problems stay strictly confidential until 12:00 AM IST on their scheduled day.`,
     },
     {
       id: 'daily-rules',
       title: '2. Daily Submission Window (12:00 AM – 11:59:59 PM IST)',
       icon: Clock,
-      body: `Only today’s challenge can be submitted on ${eventName}, covering the full 24-hour competition day from 12:00 AM to 11:59:59 PM Indian Standard Time (Asia/Kolkata). Once the competition day ends at 12:00 AM IST the following day, the previous day closes and missed problems remain accessible via "Practice on LeetCode" for independent learning without awarding points or streaks.`,
+      body: `Only today’s challenge can be submitted on ${eventName}, covering the full 24-hour competition day from 12:00 AM to 11:59:59 PM Indian Standard Time (Asia/Kolkata). Once the competition day ends at 12:00 AM IST the following day, the previous day closes and past problem statements remain visible in Problems for review without awarding points or streaks.`,
     },
     {
       id: 'submission',
-      title: '3. Submission Procedure',
+      title: '3. Proctored Coding Arena, Clipboard Protection & 5-Exit Rule',
       icon: Send,
-      body: 'Solve today’s problem on LeetCode and submit your accepted submission URL before 11:59:59 PM IST. Your original submission timestamp is permanently recorded so even if club reviewers verify it after the competition day ends, your eligibility and solving-time bonus use your original submission time.',
+      body: 'Write and submit your solution exclusively inside the Decade Dash Proctored Coding Arena. Fullscreen mode is required throughout coding, and copy, cut, paste, and drag-and-drop are disabled inside the arena editor. Switching tabs or leaving fullscreen pauses the active timer and logs proctoring events. Each challenge allows up to 5 unsuccessful Coding Arena exits; submitting code or receiving a rejection does not consume an exit.',
     },
     {
       id: 'verification',
-      title: '4. Automated Verification & Scoring Pipeline',
+      title: '4. Administrator Evaluation & Automated Scoring',
       icon: ShieldCheck,
-      body: 'Pending submissions receive 0 problem points until verified. Once an admin marks a valid submission as Accepted, the automated scoring engine credits difficulty points + solving-time bonus + any newly unlocked streak milestone and updates rankings immediately. Rejected or out-of-window submissions earn 0 solving points.',
+      body: 'Club administrators review your submitted source code from the verification queue and mark it Accepted or Rejected. Once Accepted, difficulty points + coding active-time bonus (computed strictly from your active coding timer inside the arena) + streak milestones credit automatically.',
     },
     {
       id: 'scoring',
@@ -60,9 +67,9 @@ export default function Rules() {
     },
     {
       id: 'time-bonus',
-      title: '6. 24-Hour Solving-Time Bonus Schedule',
+      title: '6. Coding Active-Time Bonus Rules',
       icon: CalendarDays,
-      body: 'Earlier successful submissions earn higher solving-time bonuses based on their original submission timestamp in Asia/Kolkata (IST). Check the 24-hour schedule above for exact active bonuses.',
+      body: 'Bonus points depend strictly on accumulated active coding time recorded inside the Proctored Coding Arena while in fullscreen and focused tab state — NOT on time of day or administrator review wait time. See the Coding-Time Bonus tiers above.',
     },
     {
       id: 'streaks',
@@ -76,7 +83,7 @@ export default function Rules() {
       id: 'tiebreak',
       title: '8. Tie-breaking Rules',
       icon: Scale,
-      body: 'When participants have equal total points, deterministic tie-breakers apply in strict order: (1) Higher total points, (2) Higher number of accepted problems, (3) Higher cumulative solving-time bonus, (4) Higher longest solving streak, and (5) Earlier accepted submission timestamp.',
+      body: 'When participants have equal total points, deterministic tie-breakers apply in strict order: (1) Higher total points, (2) Higher number of accepted problems, (3) Higher cumulative coding active-time bonus, (4) Higher longest solving streak, and (5) Earlier accepted submission timestamp.',
     },
     {
       id: 'winners',
@@ -86,7 +93,10 @@ export default function Rules() {
     },
   ];
 
-  const allHourlySlots = scoringConfig.timeBonusSchedule || scoringConfig.timeBonusIntervals || [];
+  const activeTimeTiers =
+    scoringConfig.codingTimeBonusTiers && scoringConfig.codingTimeBonusTiers.length > 0
+      ? scoringConfig.codingTimeBonusTiers
+      : DEFAULT_CODING_TIME_BONUS_TIERS;
 
   return (
     <div className="space-y-6">
@@ -97,10 +107,10 @@ export default function Rules() {
             Official Competition Handbook
           </span>
           <h2 className="mt-3 text-2xl font-extrabold text-[#252640]">
-            Rules, Time Window &amp; Automated Scoring
+            Proctored Coding Arena Rules &amp; Automated Scoring
           </h2>
           <p className="mt-1.5 text-sm text-[#525573]">
-            Submit between 12:00 AM and 11:59:59 PM IST. Points are calculated automatically once accepted.
+            Solve and submit inside the Coding Arena between 12:00 AM and 11:59:59 PM IST (max 5 exits per challenge).
           </p>
         </div>
 
@@ -131,23 +141,100 @@ export default function Rules() {
           </div>
         </div>
 
-        {/* Full 24-Hour Time Bonus Schedule */}
+        {/* Coding Active-Time Bonus Tiers */}
         <div className="mt-5 rounded-2xl border border-white/80 bg-white/85 p-4">
-          <p className="text-xs font-extrabold text-[#252640]">
-            24-Hour Solving-Time Bonus Schedule (12:00 AM – 11:59:59 PM IST)
-          </p>
-          <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-12">
-            {allHourlySlots.map((slot) => (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-extrabold text-[#252640]">
+              Coding Active-Time Bonus Schedule (Inside Coding Arena Only)
+            </p>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                scoringConfig.codingTimeBonusEnabled
+                  ? 'bg-[#E5F8F0] text-[#1E8E68]'
+                  : 'bg-[#F0F1FA] text-[#777B98]'
+              }`}
+            >
+              {scoringConfig.codingTimeBonusEnabled ? 'Enabled' : 'Disabled'}
+            </span>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+            {activeTimeTiers.map((tier) => (
               <div
-                key={slot.hour}
-                className="rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-2 py-2 text-center"
+                key={tier.id || tier.label}
+                className="rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-center"
               >
-                <p className="text-[10px] font-bold text-[#777B98]">{slot.label}</p>
-                <p className="mt-0.5 text-xs font-extrabold text-[#5741C8]">+{slot.bonus}</p>
+                <p className="text-[11px] font-bold text-[#777B98]">{tier.label}</p>
+                <p className="mt-0.5 text-sm font-extrabold text-[#5741C8]">+{tier.bonus} pts</p>
               </div>
             ))}
           </div>
+          <ul className="mt-3 grid grid-cols-1 gap-1.5 md:grid-cols-2 text-[11px] text-[#525573]">
+            {CODING_TIME_BONUS_RULES.map((rule, idx) => (
+              <li key={idx} className="flex items-start gap-1.5">
+                <span className="font-extrabold text-[#7357E8]">•</span>
+                <span>{rule}</span>
+              </li>
+            ))}
+          </ul>
         </div>
+      </section>
+
+      <section className="card-surface rounded-3xl border border-[#D6CBFF] bg-[#EEE9FF]/45 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-base font-extrabold text-[#252640]">
+            <ShieldCheck className="h-4.5 w-4.5 text-[#5741C8]" />
+            {LATEST_SUBMISSION_RULE_TITLE}
+          </h3>
+          <span className="rounded-full bg-white px-3 py-1 text-[11px] font-extrabold text-[#5741C8]">
+            Latest-Only Active Review
+          </span>
+        </div>
+        <p className="mt-2.5 text-xs leading-relaxed text-[#525573]">
+          {LATEST_SUBMISSION_RULE_BODY}
+        </p>
+        <ul className="mt-3 grid grid-cols-1 gap-2 text-xs text-[#252640] sm:grid-cols-2">
+          <li className="rounded-xl border border-[#D6CBFF] bg-white px-3.5 py-2.5 font-semibold">
+            • Submitting code or replacing a pending submission never consumes an exit attempt.
+          </li>
+          <li className="rounded-xl border border-[#D6CBFF] bg-white px-3.5 py-2.5 font-semibold">
+            • Receiving a rejection does not consume an additional exit attempt.
+          </li>
+          <li className="rounded-xl border border-[#D6CBFF] bg-white px-3.5 py-2.5 font-semibold">
+            • Only a confirmed exit from an unsuccessful coding session consumes 1 of 5 exits.
+          </li>
+          <li className="rounded-xl border border-[#D6CBFF] bg-white px-3.5 py-2.5 font-semibold">
+            • Accepted solutions permanently complete and lock the challenge within the daily window.
+          </li>
+        </ul>
+      </section>
+
+      <section className="card-surface rounded-3xl p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E9E9F2] pb-3.5">
+          <div>
+            <h3 className="text-base font-extrabold text-[#252640]">
+              Coding Assessment Rules (v{competitionInfo?.rules_version || '2026.1'})
+            </h3>
+            <p className="text-xs text-[#777B98]">
+              Must be accepted prior to entering each Coding Arena session.
+            </p>
+          </div>
+          <span className="rounded-full bg-[#EEE9FF] px-3 py-1 text-xs font-extrabold text-[#5741C8]">
+            Max Exits / Challenge: {competitionInfo?.max_arena_exits ?? 5}
+          </span>
+        </div>
+        <ol className="mt-4 grid grid-cols-1 gap-2.5 md:grid-cols-2 text-xs text-[#525573]">
+          {CODING_ASSESSMENT_RULES.map((rule, idx) => (
+            <li
+              key={idx}
+              className="flex items-start gap-2.5 rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] p-3"
+            >
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#EEE9FF] text-[10px] font-extrabold text-[#5741C8]">
+                {idx + 1}
+              </span>
+              <span className="font-medium leading-relaxed">{rule}</span>
+            </li>
+          ))}
+        </ol>
       </section>
 
       <section className="space-y-3">

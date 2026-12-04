@@ -12,12 +12,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { hasPermission, PERMISSIONS } from '../../utils/permissions';
 import {
+  calculateCodingActiveTimeBonus,
   calculateStreakMilestonesBreakdown,
-  calculateTimeBonus,
+  DEFAULT_CODING_TIME_BONUS_TIERS,
   DEFAULT_SCORING_CONFIG,
   getDifficultyPoints,
-  validateTimeBonusIntervals,
+  validateCodingTimeBonusTiers,
 } from '../../utils/scoring';
+import { formatDurationClock } from '../../utils/arenaConstants';
 import { useAdminAuth } from '../auth/AdminAuthContext';
 import { useAdminData } from '../context/AdminDataContext';
 
@@ -32,7 +34,14 @@ export default function ScoringConfiguration() {
   const [hardPoints, setHardPoints] = useState(scoringConfig.hardPoints);
   const [loginPoints, setLoginPoints] = useState(scoringConfig.loginPoints);
   const [milestones, setMilestones] = useState(scoringConfig.streakMilestones);
-  const [intervals, setIntervals] = useState(scoringConfig.timeBonusIntervals);
+  const [codingTimeBonusEnabled, setCodingTimeBonusEnabled] = useState(
+    scoringConfig.codingTimeBonusEnabled ?? true
+  );
+  const [tiers, setTiers] = useState(
+    scoringConfig.codingTimeBonusTiers && scoringConfig.codingTimeBonusTiers.length > 0
+      ? scoringConfig.codingTimeBonusTiers
+      : DEFAULT_CODING_TIME_BONUS_TIERS
+  );
 
   const [applyMode, setApplyMode] = useState('future');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -44,18 +53,23 @@ export default function ScoringConfiguration() {
     setHardPoints(scoringConfig.hardPoints);
     setLoginPoints(scoringConfig.loginPoints);
     setMilestones(scoringConfig.streakMilestones);
-    setIntervals(scoringConfig.timeBonusIntervals);
+    setCodingTimeBonusEnabled(scoringConfig.codingTimeBonusEnabled ?? true);
+    setTiers(
+      scoringConfig.codingTimeBonusTiers && scoringConfig.codingTimeBonusTiers.length > 0
+        ? scoringConfig.codingTimeBonusTiers
+        : DEFAULT_CODING_TIME_BONUS_TIERS
+    );
   }, [scoringConfig]);
 
   // Scoring Preview Simulator state
   const [previewDiff, setPreviewDiff] = useState('Medium');
   const [previewLogin, setPreviewLogin] = useState(true);
   const [previewStreak, setPreviewStreak] = useState(7);
-  const [previewTime, setPreviewTime] = useState('08:30');
+  const [previewActiveMinutes, setPreviewActiveMinutes] = useState(12);
 
-  const intervalValidation = useMemo(
-    () => validateTimeBonusIntervals(intervals),
-    [intervals]
+  const tierValidation = useMemo(
+    () => (codingTimeBonusEnabled ? validateCodingTimeBonusTiers(tiers) : { ok: true }),
+    [tiers, codingTimeBonusEnabled]
   );
 
   const draftConfig = useMemo(
@@ -71,16 +85,36 @@ export default function ScoringConfiguration() {
         Hard: Number(hardPoints),
       },
       streakMilestones: milestones.map((m) => ({ ...m, bonus: Number(m.bonus) })),
-      timeBonusIntervals: intervals.map((i) => ({ ...i, bonus: Number(i.bonus) })),
+      codingTimeBonusEnabled: Boolean(codingTimeBonusEnabled),
+      codingTimeBonusTiers: tiers.map((t) => ({
+        ...t,
+        min_seconds: Number(t.min_seconds ?? 0),
+        max_seconds:
+          t.max_seconds === '' || t.max_seconds === null || t.max_seconds === undefined
+            ? null
+            : Number(t.max_seconds),
+        bonus: Number(t.bonus ?? 0),
+      })),
     }),
-    [scoringConfig, easyPoints, mediumPoints, hardPoints, loginPoints, milestones, intervals]
+    [
+      scoringConfig,
+      easyPoints,
+      mediumPoints,
+      hardPoints,
+      loginPoints,
+      milestones,
+      codingTimeBonusEnabled,
+      tiers,
+    ]
   );
 
   const previewResult = useMemo(() => {
     const diffPts = getDifficultyPoints(previewDiff, draftConfig);
     const loginPts = previewLogin ? Number(loginPoints) || 0 : 0;
-    const sampleIso = `${settings.startDate || '2026-12-01'}T${previewTime}:00+05:30`;
-    const timePts = calculateTimeBonus(sampleIso, null, draftConfig);
+    const activeSecs = Math.max(0, Math.round((Number(previewActiveMinutes) || 0) * 60));
+    const timePts = codingTimeBonusEnabled
+      ? calculateCodingActiveTimeBonus(activeSecs, draftConfig)
+      : 0;
 
     // Compute milestone unlocked if reaching previewStreak
     const prevStreak = Math.max(0, Number(previewStreak) - 1);
@@ -93,31 +127,45 @@ export default function ScoringConfiguration() {
       loginPts,
       timePts,
       streakDelta,
+      activeSecs,
       total: diffPts + loginPts + timePts + streakDelta,
     };
-  }, [previewDiff, previewLogin, previewStreak, previewTime, loginPoints, draftConfig]);
+  }, [
+    previewDiff,
+    previewLogin,
+    previewStreak,
+    previewActiveMinutes,
+    loginPoints,
+    codingTimeBonusEnabled,
+    draftConfig,
+  ]);
 
-  const handleAddInterval = () => {
-    setIntervals((prev) => [
+  const handleAddTier = () => {
+    const last = tiers[tiers.length - 1];
+    const nextMin =
+      last && last.max_seconds !== null && last.max_seconds !== undefined
+        ? Number(last.max_seconds) + 1
+        : 0;
+    setTiers((prev) => [
       ...prev,
       {
-        id: `slot-${Date.now()}`,
-        startTime: '11:00',
-        endTime: '11:59',
-        label: 'Custom Slot',
-        bonus: 10,
+        id: `tier-${Date.now()}`,
+        min_seconds: nextMin,
+        max_seconds: nextMin + 899,
+        label: `Custom Tier ${prev.length + 1}`,
+        bonus: 0,
       },
     ]);
   };
 
-  const handleUpdateInterval = (id, field, value) => {
-    setIntervals((prev) =>
+  const handleUpdateTier = (id, field, value) => {
+    setTiers((prev) =>
       prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
     );
   };
 
-  const handleRemoveInterval = (id) => {
-    setIntervals((prev) => prev.filter((item) => item.id !== id));
+  const handleRemoveTier = (id) => {
+    setTiers((prev) => prev.filter((item) => item.id !== id));
   };
 
   const handleResetDefaults = () => {
@@ -126,7 +174,8 @@ export default function ScoringConfiguration() {
     setHardPoints(DEFAULT_SCORING_CONFIG.hardPoints);
     setLoginPoints(DEFAULT_SCORING_CONFIG.loginPoints);
     setMilestones(DEFAULT_SCORING_CONFIG.streakMilestones);
-    setIntervals(DEFAULT_SCORING_CONFIG.timeBonusIntervals);
+    setCodingTimeBonusEnabled(true);
+    setTiers(DEFAULT_CODING_TIME_BONUS_TIERS);
   };
 
   const handleSaveConfirmed = async () => {
@@ -285,14 +334,19 @@ export default function ScoringConfiguration() {
             </div>
             <div>
               <label className="mb-1 block font-bold text-[#252640]">
-                Submission Time (IST)
+                Active Coding Time (minutes)
               </label>
               <input
-                type="time"
-                value={previewTime}
-                onChange={(e) => setPreviewTime(e.target.value)}
+                type="number"
+                min={0}
+                step={1}
+                value={previewActiveMinutes}
+                onChange={(e) => setPreviewActiveMinutes(Number(e.target.value))}
                 className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 font-bold outline-none"
               />
+              <span className="mt-1 block text-[10px] text-[#777B98]">
+                {formatDurationClock(previewResult.activeSecs)} active coding timer
+              </span>
             </div>
             <div>
               <label className="mb-1 block font-bold text-[#252640]">Streak Day Reached</label>
@@ -322,7 +376,7 @@ export default function ScoringConfiguration() {
             <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#525573]">
               <span>Difficulty: +{previewResult.diffPts}</span>
               <span>Login: +{previewResult.loginPts}</span>
-              <span>Time Bonus: +{previewResult.timePts}</span>
+              <span>Active-Time Bonus: +{previewResult.timePts}</span>
               <span>Streak Milestone: +{previewResult.streakDelta}</span>
             </div>
             <div className="mt-3 flex items-center justify-between border-t border-[#D6CBFF] pt-3">
@@ -335,19 +389,28 @@ export default function ScoringConfiguration() {
         </section>
       </div>
 
-      {/* D. Configurable Time Bonus Interval Schedule */}
+      {/* D. Configurable Coding Active-Time Bonus Schedule */}
       <section className="card-surface rounded-3xl p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E9E9F2] pb-4">
           <div>
             <h2 className="text-base font-extrabold text-[#252640]">
-              Configurable Time-Bonus Schedule
+              Coding Active-Time Bonus Configuration
             </h2>
             <p className="text-xs text-[#777B98]">
-              Define non-overlapping IST time intervals across the 24-hour competition day (12:00 AM – 11:59:59 PM IST)
+              Calculated strictly from accumulated active coding time inside the Coding Arena (excludes pauses, locked exits, and admin review wait time).
             </p>
           </div>
           {canEdit && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-1.5 text-xs font-bold text-[#252640]">
+                <input
+                  type="checkbox"
+                  checked={codingTimeBonusEnabled}
+                  onChange={(e) => setCodingTimeBonusEnabled(e.target.checked)}
+                  className="accent-[#7357E8]"
+                />
+                Enable Time Bonus
+              </label>
               <button
                 type="button"
                 onClick={handleResetDefaults}
@@ -357,19 +420,19 @@ export default function ScoringConfiguration() {
               </button>
               <button
                 type="button"
-                onClick={handleAddInterval}
+                onClick={handleAddTier}
                 className="inline-flex items-center gap-1 rounded-xl bg-[#EEE9FF] px-3 py-1.5 text-xs font-bold text-[#5741C8]"
               >
-                <Plus className="h-3.5 w-3.5" /> Add Interval
+                <Plus className="h-3.5 w-3.5" /> Add Tier
               </button>
             </div>
           )}
         </div>
 
-        {!intervalValidation.ok && (
+        {!tierValidation.ok && (
           <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#FFC7C4] bg-[#FFEBE9] px-4 py-3 text-xs font-bold text-[#C8433E]">
             <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{intervalValidation.error}</span>
+            <span>{tierValidation.error}</span>
           </div>
         )}
 
@@ -377,66 +440,89 @@ export default function ScoringConfiguration() {
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[#E9E9F2] bg-[#F6F7FC] text-[11px] font-extrabold uppercase text-[#777B98]">
-                <th className="px-3 py-2.5">Label</th>
-                <th className="px-3 py-2.5">Start Time (IST)</th>
-                <th className="px-3 py-2.5">End Time (IST)</th>
+                <th className="px-3 py-2.5">Tier Label</th>
+                <th className="px-3 py-2.5">Min Active Seconds</th>
+                <th className="px-3 py-2.5">Max Active Seconds (Blank = ∞)</th>
+                <th className="px-3 py-2.5">Human Range</th>
                 <th className="px-3 py-2.5">Bonus Points</th>
                 {canEdit && <th className="px-3 py-2.5 text-right">Remove</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9E9F2]">
-              {intervals.map((slot) => (
-                <tr key={slot.id}>
-                  <td className="px-3 py-2">
-                    <input
-                      type="text"
-                      disabled={!canEdit}
-                      value={slot.label}
-                      onChange={(e) => handleUpdateInterval(slot.id, 'label', e.target.value)}
-                      className="w-full rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-semibold outline-none disabled:opacity-60"
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      type="time"
-                      disabled={!canEdit}
-                      value={slot.startTime}
-                      onChange={(e) => handleUpdateInterval(slot.id, 'startTime', e.target.value)}
-                      className="rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-bold outline-none disabled:opacity-60"
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      type="time"
-                      disabled={!canEdit}
-                      value={slot.endTime}
-                      onChange={(e) => handleUpdateInterval(slot.id, 'endTime', e.target.value)}
-                      className="rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-bold outline-none disabled:opacity-60"
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      type="number"
-                      min={0}
-                      disabled={!canEdit}
-                      value={slot.bonus}
-                      onChange={(e) => handleUpdateInterval(slot.id, 'bonus', Number(e.target.value))}
-                      className="w-24 rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-extrabold text-[#5741C8] outline-none disabled:opacity-60"
-                    />
-                  </td>
-                  {canEdit && (
-                    <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveInterval(slot.id)}
-                        className="rounded-lg p-1.5 text-[#C8433E] hover:bg-[#FFEBE9]"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+              {tiers.map((tier) => {
+                const minMins = Math.round((Number(tier.min_seconds || 0) / 60) * 10) / 10;
+                const maxMins =
+                  tier.max_seconds === null || tier.max_seconds === undefined || tier.max_seconds === ''
+                    ? null
+                    : Math.round((Number(tier.max_seconds) / 60) * 10) / 10;
+                return (
+                  <tr key={tier.id}>
+                    <td className="px-3 py-2">
+                      <input
+                        type="text"
+                        disabled={!canEdit || !codingTimeBonusEnabled}
+                        value={tier.label || ''}
+                        onChange={(e) => handleUpdateTier(tier.id, 'label', e.target.value)}
+                        className="w-full rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-semibold outline-none disabled:opacity-60"
+                      />
                     </td>
-                  )}
-                </tr>
-              ))}
+                    <td className="px-3 py-2">
+                      <input
+                        type="number"
+                        min={0}
+                        disabled={!canEdit || !codingTimeBonusEnabled}
+                        value={tier.min_seconds ?? 0}
+                        onChange={(e) =>
+                          handleUpdateTier(tier.id, 'min_seconds', Number(e.target.value))
+                        }
+                        className="w-28 rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-mono font-bold outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="number"
+                        min={0}
+                        disabled={!canEdit || !codingTimeBonusEnabled}
+                        value={tier.max_seconds ?? ''}
+                        placeholder="Open-ended"
+                        onChange={(e) =>
+                          handleUpdateTier(
+                            tier.id,
+                            'max_seconds',
+                            e.target.value === '' ? null : Number(e.target.value)
+                          )
+                        }
+                        className="w-28 rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-mono font-bold outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-3 py-2 font-semibold text-[#525573] whitespace-nowrap">
+                      {minMins}m – {maxMins !== null ? `${maxMins}m` : '∞'}
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="number"
+                        min={0}
+                        disabled={!canEdit || !codingTimeBonusEnabled}
+                        value={tier.bonus ?? 0}
+                        onChange={(e) => handleUpdateTier(tier.id, 'bonus', Number(e.target.value))}
+                        className="w-24 rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-extrabold text-[#5741C8] outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    {canEdit && (
+                      <td className="px-3 py-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTier(tier.id)}
+                          disabled={!codingTimeBonusEnabled || tiers.length <= 1}
+                          className="rounded-lg p-1.5 text-[#C8433E] hover:bg-[#FFEBE9] disabled:opacity-40"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -445,7 +531,7 @@ export default function ScoringConfiguration() {
           <div className="mt-5 flex justify-end border-t border-[#E9E9F2] pt-4">
             <button
               type="button"
-              disabled={!intervalValidation.ok}
+              disabled={!tierValidation.ok}
               onClick={() => setConfirmOpen(true)}
               className="inline-flex items-center gap-2 rounded-xl btn-primary-gradient px-5 py-2.5 text-xs font-bold text-white shadow-sm disabled:opacity-45"
             >

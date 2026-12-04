@@ -1,15 +1,17 @@
 import { motion } from 'framer-motion';
-import { ArrowRight, CheckCircle2, ExternalLink, Flame, Sparkles, TimerOff } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, Flame, Sparkles, TimerOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useChallenges } from '../../context/ChallengeContext';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
-import { calculateTimeBonus } from '../../utils/scoring';
+import { calculateCodingActiveTimeBonus, getMatchingCodingTimeTier } from '../../utils/scoring';
+import { MarkdownContent } from '../common/MarkdownContent';
 import { DifficultyBadge, StatusBadge } from '../common/StatusBadge';
 import { SubmissionCountdown } from '../common/SubmissionCountdown';
 import { LockedChallenge } from './LockedChallenge';
 
 export function DailyQuestCard() {
-  const { now, todayProblem, windowState, currentCompDay } = useChallenges();
+  const { todayProblem, todayArenaSummary, scoringConfig, windowState, currentCompDay } =
+    useChallenges();
 
   if (windowState === 'pre_season' || !todayProblem) {
     return (
@@ -23,9 +25,35 @@ export function DailyQuestCard() {
     );
   }
 
+  if (todayProblem.status === SUBMISSION_STATUS.MISSING || todayProblem.isMissing) {
+    return (
+      <section className="card-surface rounded-3xl border border-[#E9E9F2] p-6 sm:p-7">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF5D9] text-[#A26E00]">
+            <AlertCircle className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-lg font-extrabold text-[#252640]">
+              Day {todayProblem.day} Challenge Not Assigned Yet
+            </h3>
+            <p className="mt-1 text-sm text-[#525573]">
+              No problem has been scheduled for today&apos;s competition slot yet. Check back soon or reach out to the club coordinator.
+            </p>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   const isAccepted = todayProblem.status === SUBMISSION_STATUS.ACCEPTED;
   const isClosed = todayProblem.status === SUBMISSION_STATUS.CLOSED;
-  const liveTimeBonus = windowState === 'open' ? calculateTimeBonus(now.toISOString()) : 0;
+  const activeSeconds = todayArenaSummary?.accumulatedActiveSeconds ?? 0;
+  const projectedTimeBonus = scoringConfig?.codingTimeBonusEnabled
+    ? calculateCodingActiveTimeBonus(activeSeconds, scoringConfig)
+    : 0;
+  const activeTier = scoringConfig?.codingTimeBonusEnabled
+    ? getMatchingCodingTimeTier(activeSeconds, scoringConfig)
+    : null;
 
   return (
     <motion.section
@@ -45,7 +73,11 @@ export function DailyQuestCard() {
           <DifficultyBadge difficulty={todayProblem.difficulty} />
           <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF5D9] px-3 py-1 text-xs font-extrabold text-[#A26E00]">
             <Sparkles className="h-3.5 w-3.5" />+{todayProblem.points} base
-            {liveTimeBonus > 0 ? ` (+${liveTimeBonus} time bonus now)` : ''}
+            {scoringConfig?.codingTimeBonusEnabled
+              ? ` (+${projectedTimeBonus} active-time bonus tier${
+                  activeTier?.label ? `: ${activeTier.label}` : ''
+                })`
+              : ''}
           </span>
         </div>
 
@@ -55,11 +87,16 @@ export function DailyQuestCard() {
       <div className="relative z-10 mt-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-xl font-extrabold text-[#252640] sm:text-2xl">
-            #{todayProblem.leetcodeNumber}. {todayProblem.title}
+            {todayProblem.title}
           </h3>
           <span className="text-xs font-bold text-[#7357E8]">{todayProblem.topic}</span>
         </div>
-        <p className="mt-2.5 text-sm leading-relaxed text-[#525573]">{todayProblem.summary}</p>
+        <div className="mt-2.5">
+          <MarkdownContent
+            content={todayProblem.summary || todayProblem.description}
+            className="line-clamp-3 text-sm"
+          />
+        </div>
       </div>
 
       {/* Countdown or Status Banner */}
@@ -73,7 +110,7 @@ export function DailyQuestCard() {
                   Mission Complete! +{todayProblem.earnedPoints} points awarded
                 </p>
                 <p className="text-xs font-medium text-[#256D55]">
-                  +{todayProblem.earnedDifficultyPoints} problem + +{todayProblem.earnedTimeBonus} time bonus
+                  +{todayProblem.earnedDifficultyPoints} problem + +{todayProblem.earnedTimeBonus} active-time bonus
                 </p>
               </div>
             </div>
@@ -93,25 +130,16 @@ export function DailyQuestCard() {
                   Today&apos;s submission window has closed.
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-[#9F332F]">
-                  The 11:59 PM IST deadline passed. You can still practice this problem on LeetCode independently.
+                  The 11:59 PM IST deadline passed. You can still review the problem brief inside Today&apos;s Quest.
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <a
-                href={todayProblem.leetcodeUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#7357E8] bg-[#EEE9FF]/60 px-4 py-2.5 text-xs font-bold text-[#5741C8] transition hover:bg-[#EEE9FF]"
-              >
-                <span>Practice on LeetCode</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
               <Link
                 to="/today"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-4 py-2.5 text-xs font-bold text-[#252640] transition hover:bg-[#F0F1FA]"
               >
-                <span>View Details</span>
+                <span>View Problem Brief</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
@@ -120,15 +148,6 @@ export function DailyQuestCard() {
           <div className="space-y-4">
             <SubmissionCountdown compact />
             <div className="flex flex-wrap items-center justify-end gap-2.5">
-              <a
-                href={todayProblem.leetcodeUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-4 py-2.5 text-xs font-bold text-[#252640] transition hover:border-[#7357E8]/40 hover:bg-[#EEE9FF]/50"
-              >
-                <span>Open Problem</span>
-                <ExternalLink className="h-3.5 w-3.5 text-[#7357E8]" />
-              </a>
               <Link
                 to="/today"
                 className="inline-flex items-center gap-1.5 rounded-xl btn-primary-gradient px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-[#7357E8]/25 transition hover:opacity-95"
@@ -137,8 +156,8 @@ export function DailyQuestCard() {
                   {todayProblem.status === SUBMISSION_STATUS.PENDING
                     ? 'Check Review Status'
                     : todayProblem.status === SUBMISSION_STATUS.REJECTED
-                    ? 'Resubmit Before 11:59 PM'
-                    : 'Submit Solution'}
+                    ? 'Retry in Coding Arena'
+                    : 'Open Coding Arena'}
                 </span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>

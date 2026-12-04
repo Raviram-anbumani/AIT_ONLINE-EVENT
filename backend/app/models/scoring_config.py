@@ -12,12 +12,15 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.db.base import Base
 from app.db.types import MYSQL_TABLE_ARGS, UTCDateTime, utcnow
 from app.db.validators import (
+    DEFAULT_CODING_TIME_BONUS_TIERS,
+    validate_coding_time_bonus_tiers_config,
     validate_streak_milestones_config,
     validate_time_bonus_intervals_config,
 )
@@ -53,7 +56,17 @@ class ScoringConfig(Base):
     login_points: Mapped[int] = mapped_column(Integer, nullable=False)
     completion_bonus: Mapped[int] = mapped_column(Integer, nullable=False)
     streak_milestones_json: Mapped[list[dict]] = mapped_column(JSON, nullable=False)
-    time_bonus_intervals_json: Mapped[list[dict]] = mapped_column(JSON, nullable=False)
+    time_bonus_intervals_json: Mapped[list[dict]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    coding_time_bonus_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    coding_time_bonus_tiers_json: Mapped[list[dict]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=lambda: [dict(t) for t in DEFAULT_CODING_TIME_BONUS_TIERS],
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     active_slot: Mapped[int | None] = mapped_column(SmallInteger, nullable=True, default=None)
     completion_bonus_enabled: Mapped[bool] = mapped_column(
@@ -127,12 +140,20 @@ class ScoringConfig(Base):
 
     @validates("time_bonus_intervals_json")
     def _validate_intervals(self, _key: str, value: list[dict]) -> list[dict]:
-        return validate_time_bonus_intervals_config(value, require_full_day=True)
+        return validate_time_bonus_intervals_config(value, require_full_day=False)
+
+    @validates("coding_time_bonus_tiers_json")
+    def _validate_coding_tiers(self, _key: str, value: list[dict]) -> list[dict]:
+        return validate_coding_time_bonus_tiers_config(value)
 
 
 @event.listens_for(ScoringConfig, "before_insert")
 @event.listens_for(ScoringConfig, "before_update")
 def _ensure_scoring_config_invariants(_mapper, _connection, target: ScoringConfig) -> None:
     target.active_slot = 1 if target.is_active else None
+    if target.time_bonus_intervals_json is None:
+        target.time_bonus_intervals_json = []
+    if target.coding_time_bonus_tiers_json is None:
+        target.coding_time_bonus_tiers_json = [dict(t) for t in DEFAULT_CODING_TIME_BONUS_TIERS]
     validate_streak_milestones_config(target.streak_milestones_json)
-    validate_time_bonus_intervals_config(target.time_bonus_intervals_json, require_full_day=True)
+    validate_coding_time_bonus_tiers_config(target.coding_time_bonus_tiers_json)

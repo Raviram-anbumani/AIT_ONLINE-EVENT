@@ -19,7 +19,7 @@ export function PointsBreakdown() {
             Points Breakdown
           </h3>
           <p className="mt-0.5 text-xs text-[#777B98]">
-            Automated calculation across difficulty, daily login, time bonus &amp; streaks
+            Automated calculation across difficulty, daily login, coding active-time bonus &amp; streaks
           </p>
         </div>
 

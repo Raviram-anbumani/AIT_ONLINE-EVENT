@@ -133,8 +133,8 @@ def test_student_admin_full_synchronization_scenarios_a_through_h(
             f"/api/v1/admin/students/{stu_a_id}",
             headers={"Authorization": f"Bearer {adm_tok}"},
         ).json()["data"]["student"]
-        assert dash_a["total_points"] == 36
-        assert adm_stu_a["total_points"] == 36
+        assert dash_a["total_points"] == 20
+        assert adm_stu_a["total_points"] == 20
 
         # Scenario D — Rejection & Zero Solving Points
         sub_b = client.post(
@@ -177,12 +177,12 @@ def test_student_admin_full_synchronization_scenarios_a_through_h(
             },
         )
         assert adj.status_code == 201
-        assert adj.json()["data"]["new_points"] == 40
+        assert adj.json()["data"]["new_points"] == 24
         lb = client.get(
             "/api/v1/student/leaderboard",
             headers={"Authorization": f"Bearer {tok_a}"},
         ).json()["data"]["items"]
-        assert lb[0]["total_points"] == 40
+        assert lb[0]["total_points"] == 24
 
         # Scenario F — Announcements Publish & Archive Sync
         ann = client.post(

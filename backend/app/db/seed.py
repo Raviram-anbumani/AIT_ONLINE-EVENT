@@ -48,10 +48,15 @@ def _parse_iso(iso_str: str) -> datetime:
     return datetime.fromisoformat(iso_str)
 
 
-def seed_core_reference_data(db: Session) -> dict[str, int]:
+def seed_core_reference_data(
+    db: Session,
+    *,
+    include_challenges: bool = True,
+) -> dict[str, int]:
     """
     Idempotently seed non-fake reference setup required in any environment:
-    competition settings, default active scoring config v1, 30 challenges, and achievement definitions.
+    competition settings, default active scoring config v1, achievement definitions,
+    and (only when requested for test fixtures) initial challenge definitions.
     """
     counts = {
         "competition_settings": 0,
@@ -75,39 +80,40 @@ def seed_core_reference_data(db: Session) -> dict[str, int]:
         counts["scoring_configs"] += 1
 
     existing_days = set(db.scalars(select(Challenge.day_number)).all())
-    for (
-        day,
-        title,
-        lc_num,
-        slug,
-        difficulty,
-        topic,
-        est_time,
-        summary,
-        hint,
-    ) in CHALLENGES_SEED:
-        if day in existing_days:
-            continue
-        challenge_date = settings_row.start_date + timedelta(days=day - 1)
-        db.add(
-            Challenge(
-                id=f"dec-day-{day}",
-                day_number=day,
-                challenge_date=challenge_date,
-                title=title,
-                leetcode_number=lc_num,
-                slug=slug,
-                leetcode_url=f"https://leetcode.com/problems/{slug}/",
-                difficulty=difficulty,
-                topic=topic,
-                estimated_time=est_time,
-                summary=summary,
-                hint=hint,
-                schedule_status="scheduled",
-                internal_notes="",
+    if include_challenges:
+        for (
+            day,
+            title,
+            lc_num,
+            slug,
+            difficulty,
+            topic,
+            est_time,
+            summary,
+            hint,
+        ) in CHALLENGES_SEED:
+            if day in existing_days:
+                continue
+            challenge_date = settings_row.start_date + timedelta(days=day - 1)
+            db.add(
+                Challenge(
+                    id=f"dec-day-{day}",
+                    day_number=day,
+                    challenge_date=challenge_date,
+                    title=title,
+                    leetcode_number=lc_num,
+                    slug=slug,
+                    leetcode_url=f"https://leetcode.com/problems/{slug}/",
+                    difficulty=difficulty,
+                    topic=topic,
+                    estimated_time=est_time,
+                    summary=summary,
+                    hint=hint,
+                    schedule_status="scheduled",
+                    internal_notes="",
+                )
             )
-        )
-        counts["challenges"] += 1
+            counts["challenges"] += 1
 
     existing_badges = set(db.scalars(select(AchievementDefinition.id)).all())
     for badge in ACHIEVEMENT_DEFINITIONS_SEED:

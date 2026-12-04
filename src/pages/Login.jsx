@@ -57,7 +57,7 @@ export default function Login() {
               Show up every day. Climb the December leaderboard.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-[#525573]">
-              Solve one curated LeetCode challenge each day throughout December 2026, build
+              Solve one coding challenge each day inside the Decade Dash Coding Arena throughout December 2026, build
               unstoppable streaks, unlock badges, and compete with your campus peers.
             </p>
           </div>

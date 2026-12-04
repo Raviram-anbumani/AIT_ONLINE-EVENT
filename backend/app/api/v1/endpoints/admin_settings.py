@@ -11,10 +11,16 @@ from app.models.admin import Admin
 from app.schemas.admin_management import (
     AdminCompetitionSettingsItem,
     AdminCompetitionSettingsUpdateRequest,
+    AdminDatabaseCleanupRequest,
+    AdminDatabaseCleanupResult,
     AdminDateChangePreviewData,
     AdminDateChangePreviewRequest,
 )
 from app.schemas.common import ApiResponse
+from app.services.admin_cleanup_service import (
+    clear_all_student_data,
+    clear_submissions_and_communications,
+)
 from app.services.admin_governance_service import (
     get_admin_competition_settings,
     preview_admin_date_change,
@@ -72,5 +78,55 @@ def update_competition_settings_endpoint(
     return ApiResponse(
         success=True,
         message="Competition settings updated.",
+        data=data,
+    )
+
+
+@router.post(
+    "/cleanup/submissions-and-communications",
+    response_model=ApiResponse[AdminDatabaseCleanupResult],
+)
+def cleanup_submissions_and_communications_endpoint(
+    payload: AdminDatabaseCleanupRequest,
+    admin: Annotated[
+        Admin, Depends(require_permission(Permission.EDIT_COMPETITION_SETTINGS))
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    now_utc: Annotated[datetime, Depends(get_authoritative_now)],
+) -> ApiResponse[AdminDatabaseCleanupResult]:
+    data = clear_submissions_and_communications(
+        db,
+        admin=admin,
+        confirmation_phrase=payload.confirmation_phrase,
+        now_utc=now_utc,
+    )
+    return ApiResponse(
+        success=True,
+        message="Submissions and communications cleared safely.",
+        data=data,
+    )
+
+
+@router.post(
+    "/cleanup/all-student-data",
+    response_model=ApiResponse[AdminDatabaseCleanupResult],
+)
+def cleanup_all_student_data_endpoint(
+    payload: AdminDatabaseCleanupRequest,
+    admin: Annotated[
+        Admin, Depends(require_permission(Permission.EDIT_COMPETITION_SETTINGS))
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    now_utc: Annotated[datetime, Depends(get_authoritative_now)],
+) -> ApiResponse[AdminDatabaseCleanupResult]:
+    data = clear_all_student_data(
+        db,
+        admin=admin,
+        confirmation_phrase=payload.confirmation_phrase,
+        now_utc=now_utc,
+    )
+    return ApiResponse(
+        success=True,
+        message="All student data and communications cleared safely.",
         data=data,
     )

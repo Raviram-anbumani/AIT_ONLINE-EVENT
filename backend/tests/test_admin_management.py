@@ -373,7 +373,7 @@ def test_admin_student_management_search_suspend_reactivate_and_history_preserva
         )
         assert search_res.status_code == 200
         assert search_res.json()["data"]["total"] == 1
-        assert search_res.json()["data"]["items"][0]["total_points"] == 27  # 10 + 15 + 2
+        assert search_res.json()["data"]["items"][0]["total_points"] == 12  # 10 + 0 + 2
         assert "password_hash" not in search_res.text
 
         # 2. Detailed view shows breakdown, submissions, logins, achievements
@@ -384,7 +384,7 @@ def test_admin_student_management_search_suspend_reactivate_and_history_preserva
         assert detail_res.status_code == 200
         detail = detail_res.json()["data"]
         assert detail["point_breakdown"]["difficulty_points"] == 10
-        assert detail["point_breakdown"]["time_bonus_points"] == 15
+        assert detail["point_breakdown"]["time_bonus_points"] == 0
         assert detail["point_breakdown"]["daily_login_points"] == 2
         assert detail["daily_login_count"] == 1
         assert detail["submission_summary"]["accepted_count"] == 1
@@ -468,7 +468,7 @@ def test_admin_student_management_search_suspend_reactivate_and_history_preserva
             "/api/v1/student/dashboard",
             headers={"Authorization": f"Bearer {new_tok}"},
         ).json()["data"]
-        assert dash_after["total_points"] == 27
+        assert dash_after["total_points"] == 12
         assert dash_after["accepted_challenges_count"] == 1
 
 

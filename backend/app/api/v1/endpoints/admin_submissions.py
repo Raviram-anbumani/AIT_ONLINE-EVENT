@@ -18,6 +18,7 @@ from app.schemas.submission import (
 from app.services.submission_service import (
     accept_submission,
     get_admin_submission_detail,
+    list_admin_submission_history,
     list_admin_submissions,
     reject_submission,
 )
@@ -31,11 +32,12 @@ def admin_list_submissions(
     db: Annotated[Session, Depends(get_db)],
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    submission_status: Literal["pending", "accepted", "rejected"] | None = Query(
+    submission_status: Literal["pending", "accepted", "rejected", "superseded"] | None = Query(
         default=None, alias="status"
     ),
     challenge_date: date | None = Query(default=None),
     challenge_id: str | None = Query(default=None),
+    include_history: bool = Query(default=False),
     sort: Literal["oldest_pending", "newest", "oldest"] = Query(
         default="oldest_pending"
     ),
@@ -47,11 +49,26 @@ def admin_list_submissions(
         submission_status=submission_status,
         challenge_date=challenge_date,
         challenge_id=challenge_id,
+        include_history=include_history,
         sort=sort,
     )
     return ApiResponse(
         success=True,
         message="Submission review queue retrieved.",
+        data=data,
+    )
+
+
+@router.get("/{submission_id}/history", response_model=ApiResponse[list[AdminSubmissionItem]])
+def admin_get_submission_history(
+    submission_id: str,
+    _admin: Annotated[Admin, Depends(require_permission(Permission.REVIEW_SUBMISSIONS))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ApiResponse[list[AdminSubmissionItem]]:
+    data = list_admin_submission_history(db, submission_id=submission_id)
+    return ApiResponse(
+        success=True,
+        message="Submission version history retrieved.",
         data=data,
     )
 

@@ -259,7 +259,7 @@ def test_scoring_config_single_source_of_truth_and_recalculation(
         )
         assert acc.status_code == 200
         assert acc.json()["data"]["awarded_difficulty_points"] == 20
-        assert acc.json()["data"]["awarded_time_bonus"] == 16
+        assert acc.json()["data"]["awarded_time_bonus"] == 0
 
         # Super Admin creates & activates v2: Easy=15, Medium=25, Hard=40, Login=3
         active_cfg = client.get(
@@ -277,7 +277,9 @@ def test_scoring_config_single_source_of_truth_and_recalculation(
                 "completion_bonus": active_cfg["completion_bonus"],
                 "completion_bonus_enabled": active_cfg["completion_bonus_enabled"],
                 "streak_milestones": active_cfg["streak_milestones"],
-                "time_bonus_intervals": active_cfg["time_bonus_intervals"],
+                "coding_time_bonus_enabled": active_cfg["coding_time_bonus_enabled"],
+                "coding_time_bonus_tiers": active_cfg["coding_time_bonus_tiers"],
+                "time_bonus_intervals": [],
             },
         )
         assert v2_res.status_code == 201
@@ -341,12 +343,12 @@ def test_scoring_config_single_source_of_truth_and_recalculation(
         )
         assert recalc_again.json()["data"]["affected_submissions_count"] == 0
 
-        # Student dashboard reflects 20 + 16 + 3 + 5 = 44
+        # Student dashboard reflects 20 + 0 + 3 + 5 = 28
         dash = client.get(
             "/api/v1/student/dashboard",
             headers={"Authorization": f"Bearer {stu_tok}"},
         ).json()["data"]
-        assert dash["total_points"] == 44
+        assert dash["total_points"] == 28
 
 
 def test_dev_clock_disabled_in_production() -> None:

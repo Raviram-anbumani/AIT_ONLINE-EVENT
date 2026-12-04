@@ -6,8 +6,10 @@ from app.models.announcement import Announcement
 from app.models.audit_log import AuditLog
 from app.models.auth_session import AuthSession
 from app.models.challenge import Challenge
+from app.models.coding_session import CodingSession, CodingSessionEvent
 from app.models.competition import CompetitionSettings
 from app.models.daily_login import DailyLogin
+from app.models.excel_import_batch import ExcelImportBatch
 from app.models.leaderboard_snapshot import LeaderboardSnapshot
 from app.models.notification import Notification
 from app.models.point_adjustment import PointAdjustment
@@ -25,8 +27,11 @@ __all__ = [
     "AuditLog",
     "AuthSession",
     "Challenge",
+    "CodingSession",
+    "CodingSessionEvent",
     "CompetitionSettings",
     "DailyLogin",
+    "ExcelImportBatch",
     "LeaderboardSnapshot",
     "Notification",
     "PointAdjustment",

@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, time
 
-from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, String, Time
+from sqlalchemy import JSON, Boolean, CheckConstraint, Date, ForeignKey, String, Time
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -49,6 +49,7 @@ class CompetitionSettings(Base):
         ForeignKey("admins.id", ondelete="SET NULL"),
         nullable=True,
     )
+    supported_languages_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[UTCDateTime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
     updated_at: Mapped[UTCDateTime] = mapped_column(
         UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow

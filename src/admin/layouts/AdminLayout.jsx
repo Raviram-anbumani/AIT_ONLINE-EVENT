@@ -25,7 +25,14 @@ import { ADMIN_NAV_ITEMS, ADMIN_ROUTE_META } from '../components/AdminNavConfig'
 
 export function AdminLayout() {
   const { adminUser, logout } = useAdminAuth();
-  const { settings, submissions, dataError, refresh } = useAdminData();
+  const {
+    settings,
+    submissions,
+    dashboardSummary,
+    isLoadingData,
+    dataError,
+    refresh,
+  } = useAdminData();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -54,7 +61,9 @@ export function AdminLayout() {
     });
   };
 
-  const pendingCount = submissions.filter((s) => s.status === SUBMISSION_STATUS.PENDING).length;
+  const pendingCount =
+    dashboardSummary?.pending_submissions ??
+    submissions.filter((s) => s.status === SUBMISSION_STATUS.PENDING).length;
   const visibleNav = ADMIN_NAV_ITEMS.filter((item) =>
     hasPermission(adminUser, item.permission, settings)
   );
@@ -377,11 +386,12 @@ export function AdminLayout() {
               </div>
               <button
                 type="button"
+                disabled={isLoadingData}
                 onClick={refresh}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 font-bold text-[#C8433E] shadow-2xs transition hover:bg-[#FFF5F5]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 font-bold text-[#C8433E] shadow-2xs transition hover:bg-[#FFF5F5] disabled:opacity-60"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Retry</span>
+                <RefreshCw className={`h-3.5 w-3.5 ${isLoadingData ? 'animate-spin' : ''}`} />
+                <span>{isLoadingData ? 'Retrying...' : 'Retry'}</span>
               </button>
             </div>
           )}

@@ -16,9 +16,13 @@ import { formatCalendarCardDate } from '../../utils/dates';
 
 const STATUS_BADGE = {
   Ready: 'border-[#B9EBD7] bg-[#E5F8F0] text-[#1E8E68]',
+  'Will Assign': 'border-[#B9EBD7] bg-[#E5F8F0] text-[#1E8E68]',
+  'Queued (Pool)': 'border-[#C5E3FC] bg-[#EAF4FE] text-[#1D5FA8]',
   Conflict: 'border-[#FDE29B] bg-[#FFF5D9] text-[#A26E00]',
   'Protected Conflict': 'border-[#FFC7C4] bg-[#FFEBE9] text-[#C8433E]',
   Invalid: 'border-[#FFC7C4] bg-[#FFEBE9] text-[#C8433E]',
+  'Invalid (Skipped)': 'border-[#FFC7C4] bg-[#FFEBE9] text-[#C8433E]',
+  'Invalid (Will Skip)': 'border-[#FFC7C4] bg-[#FFEBE9] text-[#C8433E]',
   'Extra (Skipped)': 'border-[#E9E9F2] bg-[#F0F1FA] text-[#777B98]',
   'Extra (Invalid)': 'border-[#FFC7C4] bg-[#FFEBE9] text-[#C8433E]',
 };
@@ -187,8 +191,9 @@ export function ExcelBulkUploadModal({
                     Select Excel Workbook (.xlsx only)
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#777B98]">
-                    Required columns: <strong>Problem Title</strong>,{' '}
-                    <strong>LeetCode Problem URL</strong>, <strong>Difficulty</strong> (Easy / Medium / Hard).
+                    17-column `.xlsx` template: Required <strong>Problem Title</strong>,{' '}
+                    <strong>Difficulty</strong> (Easy / Medium / Hard) &amp;{' '}
+                    <strong>Problem Description</strong> + optional LeetCode URL, IO formats, examples, constraints, starter templates &amp; notes. First N valid problems fill Days 1–{totalDays}; extra valid problems queue to Problem Pool.
                   </p>
                 </div>
                 <button
@@ -281,10 +286,10 @@ export function ExcelBulkUploadModal({
                   </div>
                   <div className="col-span-2 rounded-2xl border border-[#E9E9F2] bg-[#F6F7FC] p-3 sm:col-span-1">
                     <p className="text-[10px] font-bold uppercase text-[#777B98]">
-                      Extra Skipped
+                      Queued to Pool
                     </p>
-                    <p className="mt-1 text-xl font-extrabold text-[#525573]">
-                      {preview.extra_problems_skipped}
+                    <p className="mt-1 text-xl font-extrabold text-[#1D5FA8]">
+                      {preview.pooled_count ?? preview.pooled_problems_count ?? preview.extra_problems_skipped ?? 0}
                     </p>
                   </div>
                 </div>
@@ -320,8 +325,7 @@ export function ExcelBulkUploadModal({
                       className="mt-0.5 accent-[#C8433E]"
                     />
                     <span>
-                      Explicitly skip {preview.invalid_in_window_count} invalid row(s) inside Days 1–
-                      {preview.total_competition_days} and leave their assigned competition days empty (later rows stay on their exact dates and are NOT shifted).
+                      Explicitly skip {preview.invalid_in_window_count} invalid row(s) so the First-N valid problems fill consecutive competition days in order without leaving unintended gaps.
                     </span>
                   </label>
                 )}

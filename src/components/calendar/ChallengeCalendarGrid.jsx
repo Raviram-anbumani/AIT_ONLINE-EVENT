@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { CheckCircle2, Clock, Flame, Lock, Sparkles, TimerOff, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Flame, Lock, Sparkles, TimerOff, XCircle } from 'lucide-react';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
 import { formatCalendarCardDate, getCalendarStartWeekdayOffset } from '../../utils/dates';
 
@@ -19,6 +19,13 @@ const CELL_STYLES = {
     badge: 'bg-[#FF8B86] text-white',
     text: 'text-[#9F332F]',
     icon: XCircle,
+  },
+  [SUBMISSION_STATUS.MISSING]: {
+    bg: 'bg-[#FFF5D9]/65 hover:bg-[#FFF5D9]',
+    border: 'border-dashed border-[#FCD36A]',
+    badge: 'bg-[#FFD166] text-[#252640]',
+    text: 'text-[#8A5D00]',
+    icon: AlertTriangle,
   },
   [SUBMISSION_STATUS.CLOSED]: {
     bg: 'bg-[#FFEBE9] hover:bg-[#FFDFDC]',
@@ -138,6 +145,13 @@ export function ChallengeCalendarGrid({ calendarEntries, onSelectDay }) {
                     </p>
                     <p className="mt-0.5 text-[10px] font-medium text-[#777B98]/80">
                       Coming soon
+                    </p>
+                  </>
+                ) : entry.status === SUBMISSION_STATUS.MISSING || !entry.problem ? (
+                  <>
+                    <p className="text-[11px] font-bold text-[#A26E00]">Not Configured</p>
+                    <p className="mt-0.5 text-[10px] font-medium text-[#8A5D00]">
+                      Missing slot
                     </p>
                   </>
                 ) : (

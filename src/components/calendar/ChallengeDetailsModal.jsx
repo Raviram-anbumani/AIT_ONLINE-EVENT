@@ -1,9 +1,10 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Calendar, CheckCircle2, Clock, ExternalLink, Sparkles, TimerOff, X } from 'lucide-react';
+import { AlertCircle, Calendar, CheckCircle2, Clock, Sparkles, TimerOff, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
 import { formatCalendarCardDate, formatDecDisplayDate, formatISTTimeString, SEASON_CONFIG } from '../../utils/dates';
 import { LockedChallenge } from '../challenges/LockedChallenge';
+import { MarkdownContent } from '../common/MarkdownContent';
 import { DifficultyBadge, StatusBadge } from '../common/StatusBadge';
 import { SubmissionCountdown } from '../common/SubmissionCountdown';
 
@@ -70,6 +71,28 @@ export function ChallengeDetailsModal({ entry, onClose }) {
                 Winners announced: {SEASON_CONFIG.winnerAnnouncementWindow}
               </div>
             </div>
+          ) : status === SUBMISSION_STATUS.MISSING || !problem ? (
+            <div className="space-y-4 pt-2">
+              <div className="flex flex-wrap items-center gap-2 pr-8">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEE9FF] px-3 py-1 text-xs font-bold text-[#5741C8]">
+                  <Calendar className="h-3.5 w-3.5" />
+                  Challenge Day {day}
+                </span>
+                <span className="text-xs font-semibold text-[#777B98]">
+                  {formatDecDisplayDate(day, { short: false }, date)}
+                </span>
+                <StatusBadge status={SUBMISSION_STATUS.MISSING} />
+              </div>
+              <div className="flex items-start gap-3 rounded-2xl border border-[#FDE29B] bg-[#FFF5D9]/65 p-4 text-xs text-[#8A5D00]">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#A26E00]" />
+                <div>
+                  <p className="font-extrabold">No Challenge Assigned Yet</p>
+                  <p className="mt-1">
+                    An administrator has not scheduled a coding problem for this competition day.
+                  </p>
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2 pr-8">
@@ -89,7 +112,6 @@ export function ChallengeDetailsModal({ entry, onClose }) {
 
               <div>
                 <h3 className="text-xl font-extrabold text-[#252640]">
-                  {problem?.leetcodeNumber ? `#${problem.leetcodeNumber}. ` : ''}
                   {problem?.title || `Day ${day} Challenge`}
                 </h3>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -104,7 +126,7 @@ export function ChallengeDetailsModal({ entry, onClose }) {
               </div>
 
               {problem?.summary && (
-                <p className="text-sm leading-relaxed text-[#525573]">{problem.summary}</p>
+                <MarkdownContent content={problem.summary} />
               )}
 
               {/* Today's Countdown when open */}
@@ -116,7 +138,7 @@ export function ChallengeDetailsModal({ entry, onClose }) {
               {status === SUBMISSION_STATUS.ACCEPTED && submission && (
                 <div className="space-y-2 rounded-2xl border border-[#B9EBD7] bg-[#E5F8F0]/75 p-4 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-[#256D55]">Difficulty + Time Bonus</span>
+                    <span className="font-semibold text-[#256D55]">Difficulty + Active-Time Bonus</span>
                     <span className="font-extrabold text-[#1E8E68]">+{Number(entry.earnedPoints ?? 0)} pts</span>
                   </div>
                   <div className="flex items-center justify-between">
@@ -125,17 +147,14 @@ export function ChallengeDetailsModal({ entry, onClose }) {
                       {formatISTTimeString(submission.submittedAt)} IST
                     </span>
                   </div>
-                  <div className="border-t border-[#B9EBD7] pt-2">
-                    <a
-                      href={submission.submissionUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 break-all font-bold text-[#1E8E68] underline"
-                    >
-                      {submission.submissionUrl}
-                      <ExternalLink className="h-3 w-3 shrink-0" />
-                    </a>
-                  </div>
+                  {submission.submissionMode === 'coding_arena' && (
+                    <div className="border-t border-[#B9EBD7] pt-2 font-bold text-[#1E8E68]">
+                      Submitted via Proctored Coding Arena
+                      {submission.programmingLanguage
+                        ? ` (${submission.programmingLanguage.toUpperCase()})`
+                        : ''}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -146,15 +165,14 @@ export function ChallengeDetailsModal({ entry, onClose }) {
                     <Clock className="h-4 w-4" /> Pending Verification (0 pts awarded yet)
                   </p>
                   <p>Submitted: {formatISTTimeString(submission.submittedAt)} IST</p>
-                  <a
-                    href={submission.submissionUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 break-all font-bold underline"
-                  >
-                    {submission.submissionUrl}
-                    <ExternalLink className="h-3 w-3 shrink-0" />
-                  </a>
+                  {submission.submissionMode === 'coding_arena' && (
+                    <p className="font-bold">
+                      Submitted via Coding Arena
+                      {submission.programmingLanguage
+                        ? ` (${submission.programmingLanguage.toUpperCase()})`
+                        : ''}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -166,28 +184,14 @@ export function ChallengeDetailsModal({ entry, onClose }) {
                     This challenge&apos;s submission window has ended.
                   </p>
                   <p className="mt-1">
-                    You can solve it independently on LeetCode for practice, without affecting Decade Dash points or streaks.
+                    Points and streaks for this competition day are finalized.
                   </p>
                 </div>
               )}
 
               {/* Actions */}
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <a
-                  href={problem.leetcodeUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-4 py-2.5 text-xs font-bold text-[#252640] transition hover:bg-[#EEE9FF]/60"
-                >
-                  <span>
-                    {status === SUBMISSION_STATUS.MISSED || status === SUBMISSION_STATUS.CLOSED
-                      ? 'Practice on LeetCode'
-                      : 'Open on LeetCode'}
-                  </span>
-                  <ExternalLink className="h-3.5 w-3.5 text-[#7357E8]" />
-                </a>
-
-                {isToday && isWindowOpen && status !== SUBMISSION_STATUS.ACCEPTED && (
+              {isToday && isWindowOpen && status !== SUBMISSION_STATUS.ACCEPTED && (
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
                   <Link
                     to="/today"
                     onClick={onClose}
@@ -196,8 +200,8 @@ export function ChallengeDetailsModal({ entry, onClose }) {
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>Open Today&apos;s Quest</span>
                   </Link>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </motion.div>

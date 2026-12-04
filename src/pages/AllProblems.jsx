@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { ArrowUpDown, CheckCircle2, ExternalLink, Lock, Search, Sparkles } from 'lucide-react';
+import { ArrowUpDown, CheckCircle2, Lock, Search, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ProblemDetailModal } from '../components/challenges/ProblemDetailModal';
@@ -34,8 +34,7 @@ export default function AllProblems() {
         if (q) {
           const match =
             p.title.toLowerCase().includes(q) ||
-            p.topic.toLowerCase().includes(q) ||
-            String(p.leetcodeNumber).includes(q) ||
+            (p.topic || '').toLowerCase().includes(q) ||
             `day ${p.day}`.includes(q);
           if (!match) return false;
         }
@@ -52,12 +51,12 @@ export default function AllProblems() {
           <Lock className="h-4 w-4 shrink-0" />
           <span className="font-bold">
             {problems.length === 0
-              ? 'Season opens Dec 1 at 12:00 AM IST. No problems are unlocked yet.'
-              : `Showing ${problems.length} unlocked challenges (Days 1–${problems.length}). Future problems stay hidden until 12:00 AM IST!`}
+              ? 'No unlocked challenges assigned yet. Scheduled problems appear daily at 12:00 AM IST.'
+              : `Showing ${problems.length} unlocked challenge${problems.length === 1 ? '' : 's'}. Future challenges stay hidden until 12:00 AM IST!`}
           </span>
         </div>
         <span className="font-semibold text-[#777B98]">
-          Missed problems remain open for LeetCode practice
+          Past problem briefs remain available for review
         </span>
       </div>
 
@@ -70,7 +69,7 @@ export default function AllProblems() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search unlocked problem title, topic, or #..."
+              placeholder="Search unlocked problem title, topic, or day..."
               className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2.5 pr-4 pl-10 text-sm outline-none transition focus:border-[#7357E8] focus:bg-white focus:ring-3 focus:ring-[#EEE9FF]"
             />
           </div>
@@ -162,7 +161,6 @@ export default function AllProblems() {
                 </div>
 
                 <h3 className="mt-3.5 text-base font-extrabold text-[#252640]">
-                  {problem.leetcodeNumber ? `#${problem.leetcodeNumber}. ` : ''}
                   {problem.title}
                 </h3>
                 <p className="mt-1 text-xs font-semibold text-[#777B98]">{problem.topic}</p>
@@ -180,17 +178,7 @@ export default function AllProblems() {
                     </span>
                   </div>
 
-                  {isMissedOrClosed ? (
-                    <a
-                      href={problem.leetcodeUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#7357E8] hover:underline"
-                    >
-                      Practice on LeetCode <ExternalLink className="h-3 w-3" />
-                    </a>
-                  ) : problem.isToday ? (
+                  {problem.isToday ? (
                     <Link
                       to="/today"
                       onClick={(e) => e.stopPropagation()}
@@ -199,15 +187,9 @@ export default function AllProblems() {
                       Open Challenge →
                     </Link>
                   ) : (
-                    <a
-                      href={problem.leetcodeUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#7357E8] hover:underline"
-                    >
-                      LeetCode <ExternalLink className="h-3 w-3" />
-                    </a>
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#7357E8]">
+                      {isMissedOrClosed ? 'Review Brief →' : 'View Details →'}
+                    </span>
                   )}
                 </div>
               </motion.div>

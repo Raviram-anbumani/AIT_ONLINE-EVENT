@@ -19,7 +19,9 @@ const BACKEND_STATUS_TO_UI = {
   pending: SUBMISSION_STATUS.PENDING,
   accepted: SUBMISSION_STATUS.ACCEPTED,
   rejected: SUBMISSION_STATUS.REJECTED,
+  superseded: SUBMISSION_STATUS.SUPERSEDED,
   missed: SUBMISSION_STATUS.MISSED,
+  missing: SUBMISSION_STATUS.MISSING,
   closed: SUBMISSION_STATUS.CLOSED,
 };
 
@@ -44,9 +46,6 @@ function mapChallengeDto(
     day: ch.day_number,
     challengeDate: ch.challenge_date,
     title: ch.title,
-    leetcodeNumber: ch.leetcode_number,
-    slug: ch.slug,
-    leetcodeUrl: ch.leetcode_url,
     difficulty,
     points: getDifficultyPoints(difficulty, scoringCfg),
     topic: ch.topic,
@@ -54,6 +53,14 @@ function mapChallengeDto(
     summary: ch.description,
     description: ch.description,
     hint: ch.hint,
+    inputFormat: ch.input_format || '',
+    outputFormat: ch.output_format || '',
+    examples: Array.isArray(ch.examples) ? ch.examples : [],
+    constraintsText: ch.constraints_text || '',
+    supportedLanguages: Array.isArray(ch.supported_languages) && ch.supported_languages.length > 0
+      ? ch.supported_languages
+      : ['c', 'cpp', 'java', 'python3', 'javascript'],
+    starterCode: ch.starter_code && typeof ch.starter_code === 'object' ? ch.starter_code : {},
     status: statusOverride || mapBackendStatus(ch.status || submission?.status || 'available'),
     submission: submission || null,
     earnedDifficultyPoints: earnedDiff,
@@ -69,10 +76,18 @@ function mapSubmissionDto(sub) {
     id: sub.id,
     day: sub.competition_day,
     challengeId: sub.challenge_id,
+    submissionMode: sub.submission_mode || 'coding_arena',
+    verificationStatus: sub.verification_status || 'PENDING_REVIEW',
+    codingSessionId: sub.coding_session_id || null,
+    programmingLanguage: sub.programming_language || null,
+    sourceCode: sub.source_code || null,
+    activeSolvingSeconds: sub.active_solving_seconds || 0,
+    elapsedSecondsAtSubmit: sub.elapsed_seconds_at_submit || 0,
+    exitCountAtSubmit: sub.exit_count_at_submit || 0,
     status: mapBackendStatus(sub.status),
+    isLatest: Boolean(sub.is_latest ?? true),
+    supersededById: sub.superseded_by_id || null,
     attemptNumber: sub.attempt_number,
-    leetcodeUsername: sub.leetcode_username || '',
-    submissionUrl: sub.submission_url,
     submittedAt: sub.submitted_at,
     submittedAtIst: sub.submitted_at_ist,
     reviewedAt: sub.reviewed_at,
@@ -180,7 +195,7 @@ function ChallengeProviderInner({ user, children }) {
       apiRequest('/student/dashboard', { scope: 'student' }),
       apiRequest('/student/competition', { scope: 'student' }),
       apiRequest('/student/calendar', { scope: 'student' }),
-      apiRequest('/student/challenges?page=1&page_size=50&order=desc', { scope: 'student' }),
+      apiRequest('/student/challenges?page=1&page_size=366&order=desc', { scope: 'student' }),
       apiRequest('/student/challenges/today', { scope: 'student' }),
       fetchAllStudentSubmissions(),
       apiRequest('/student/leaderboard?page=1&page_size=100', { scope: 'student' }),
@@ -277,9 +292,13 @@ function ChallengeProviderInner({ user, children }) {
         loginPoints: s.login_points,
         completionBonus: s.completion_bonus ?? 0,
         completionBonusEnabled: Boolean(s.completion_bonus_enabled),
+        codingTimeBonusEnabled:
+          s.coding_time_bonus_enabled ?? DEFAULT_SCORING_CONFIG.codingTimeBonusEnabled,
+        codingTimeBonusTiers:
+          s.coding_time_bonus_tiers || DEFAULT_SCORING_CONFIG.codingTimeBonusTiers,
         streakMilestones: s.streak_milestones || DEFAULT_SCORING_CONFIG.streakMilestones,
-        timeBonusIntervals: s.time_bonus_intervals || DEFAULT_SCORING_CONFIG.timeBonusIntervals,
-        timeBonusSchedule: s.time_bonus_intervals || DEFAULT_SCORING_CONFIG.timeBonusSchedule,
+        timeBonusIntervals: [],
+        timeBonusSchedule: [],
         difficultyPoints: {
           Easy: s.easy_points,
           Medium: s.medium_points,
@@ -466,12 +485,13 @@ function ChallengeProviderInner({ user, children }) {
             title: entry.challenge.title,
             difficulty: entry.challenge.difficulty,
             points: getDifficultyPoints(entry.challenge.difficulty, scoringConfig),
-            leetcodeNumber: entry.challenge.leetcode_number,
             topic: entry.challenge.topic,
-            slug: fullProblem?.slug || '',
-            leetcodeUrl: fullProblem?.leetcodeUrl || 'https://leetcode.com/problems/',
             summary: fullProblem?.summary || fullProblem?.description || '',
             hint: fullProblem?.hint || '',
+            inputFormat: fullProblem?.inputFormat || '',
+            outputFormat: fullProblem?.outputFormat || '',
+            examples: fullProblem?.examples || [],
+            constraintsText: fullProblem?.constraintsText || '',
           }
         : fullProblem;
       return {
@@ -582,35 +602,184 @@ function ChallengeProviderInner({ user, children }) {
     });
   }, [dashboard, stats]);
 
-  const submitSolution = useCallback(
-    async ({ day, leetcodeUsername, submissionUrl }) => {
-      if (!user) return { ok: false, error: 'Please log in first.' };
-      const targetProblem =
-        todayProblem?.day === day ? todayProblem : problems.find((p) => p.day === day);
-      if (!targetProblem?.id) {
-        return { ok: false, error: 'Challenge is not available for submission.' };
-      }
+  const todayArenaSummary = useMemo(
+    () => ({
+      exitsUsed: todayChallengeData?.exits_used ?? dashboard?.today_exits_used ?? 0,
+      exitsRemaining:
+        todayChallengeData?.exits_remaining ?? dashboard?.today_exits_remaining ?? 5,
+      maxExits: todayChallengeData?.max_exits ?? dashboard?.today_max_exits ?? 5,
+      arenaStatus:
+        todayChallengeData?.arena_status || dashboard?.today_arena_status || 'NOT_STARTED',
+      submittedVersionsCount: todayChallengeData?.submitted_versions_count ?? 0,
+      accumulatedActiveSeconds:
+        todayChallengeData?.accumulated_active_seconds ??
+        dashboard?.today_active_coding_seconds ??
+        0,
+      projectedTimeBonus:
+        todayChallengeData?.projected_time_bonus ??
+        dashboard?.today_projected_time_bonus ??
+        0,
+      codingTimeBonusEnabled:
+        todayChallengeData?.coding_time_bonus_enabled ??
+        scoringConfig.codingTimeBonusEnabled ??
+        true,
+      codingTimeBonusTiers:
+        todayChallengeData?.coding_time_bonus_tiers ||
+        scoringConfig.codingTimeBonusTiers ||
+        [],
+      canSubmit: Boolean(todayChallengeData?.can_submit),
+      submissionMessage: todayChallengeData?.submission_message || '',
+    }),
+    [todayChallengeData, dashboard, scoringConfig]
+  );
 
+  const fetchArenaOverview = useCallback(async (challengeId) => {
+    if (!challengeId) return { ok: false, error: 'Missing challenge identifier.' };
+    try {
+      const res = await apiRequest(`/student/arena/challenges/${challengeId}`, {
+        scope: 'student',
+      });
+      return { ok: true, data: res?.data };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Unable to load Coding Arena details.' };
+    }
+  }, []);
+
+  const acceptArenaRules = useCallback(
+    async (
+      challengeId,
+      { consentConfirmed, rulesVersion = '2026.1', selectedLanguage = null }
+    ) => {
       try {
-        const res = await apiRequest('/student/submissions', {
+        const res = await apiRequest(`/student/arena/challenges/${challengeId}/consent`, {
           scope: 'student',
           method: 'POST',
           body: {
-            challenge_id: targetProblem.id,
-            submission_url: submissionUrl.trim(),
-            leetcode_username: leetcodeUsername?.trim() || undefined,
+            accepted_rules: Boolean(consentConfirmed),
+            rules_version: rulesVersion || '2026.1',
+            preferred_language: selectedLanguage || null,
           },
         });
-        toast.success('Submitted for verification! Points will calculate once accepted.');
-        await fetchAllStudentData();
-        return { ok: true, submission: mapSubmissionDto(res?.data) };
+        return { ok: true, session: res?.data };
       } catch (err) {
-        const msg = err?.message || 'Submission failed. Please check your LeetCode URL.';
+        return { ok: false, error: err?.message || 'Unable to record rules acceptance.' };
+      }
+    },
+    []
+  );
+
+  const enterArenaFullscreen = useCallback(async (sessionId) => {
+    try {
+      const res = await apiRequest(`/student/arena/sessions/${sessionId}/enter-fullscreen`, {
+        scope: 'student',
+        method: 'POST',
+      });
+      return { ok: true, session: res?.data };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Failed to register fullscreen entry.' };
+    }
+  }, []);
+
+  const saveArenaDraft = useCallback(
+    async (sessionId, { language, sourceCode, activeLanguage = true }) => {
+      try {
+        const res = await apiRequest(`/student/arena/sessions/${sessionId}/draft`, {
+          scope: 'student',
+          method: 'PUT',
+          body: {
+            language,
+            source_code: sourceCode ?? '',
+            active_language: Boolean(activeLanguage),
+          },
+        });
+        return { ok: true, session: res?.data };
+      } catch (err) {
+        return { ok: false, error: err?.message || 'Failed to save draft.' };
+      }
+    },
+    []
+  );
+
+  const recordArenaEvent = useCallback(
+    async (
+      sessionId,
+      { eventType, isFullscreen = true, isVisible = true, metadata = null }
+    ) => {
+      try {
+        const res = await apiRequest(`/student/arena/sessions/${sessionId}/events`, {
+          scope: 'student',
+          method: 'POST',
+          body: {
+            event_type: eventType,
+            is_fullscreen: Boolean(isFullscreen),
+            is_visible: Boolean(isVisible),
+            metadata,
+          },
+        });
+        return { ok: true, session: res?.data };
+      } catch (err) {
+        return { ok: false, error: err?.message || 'Failed to log proctoring event.' };
+      }
+    },
+    []
+  );
+
+  const exitArenaSession = useCallback(
+    async (
+      sessionId,
+      {
+        confirmExit = true,
+        language = null,
+        sourceCode = null,
+        reason = '',
+        idempotencyKey = null,
+      }
+    ) => {
+      try {
+        const res = await apiRequest(`/student/arena/sessions/${sessionId}/exit`, {
+          scope: 'student',
+          method: 'POST',
+          body: {
+            confirm_exit: Boolean(confirmExit),
+            language: language || null,
+            source_code: sourceCode ?? null,
+            reason: reason || null,
+            ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
+          },
+        });
+        await fetchAllStudentData();
+        return { ok: true, overview: res?.data };
+      } catch (err) {
+        const msg = err?.message || 'Unable to exit coding session.';
         toast.error(msg);
         return { ok: false, error: msg };
       }
     },
-    [user, todayProblem, problems, fetchAllStudentData]
+    [fetchAllStudentData]
+  );
+
+  const submitArenaCode = useCallback(
+    async (sessionId, { language, sourceCode, idempotencyKey = null }) => {
+      try {
+        const res = await apiRequest(`/student/arena/sessions/${sessionId}/submit`, {
+          scope: 'student',
+          method: 'POST',
+          body: {
+            language,
+            source_code: sourceCode,
+            idempotency_key: idempotencyKey || null,
+          },
+        });
+        toast.success('Solution submitted for Admin verification!');
+        await fetchAllStudentData();
+        return { ok: true, submission: mapSubmissionDto(res?.data) };
+      } catch (err) {
+        const msg = err?.message || 'Unable to submit solution.';
+        toast.error(msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [fetchAllStudentData]
   );
 
   const dismissBadgeModal = useCallback(async () => {
@@ -686,6 +855,8 @@ function ChallengeProviderInner({ user, children }) {
       activities,
       problems,
       todayProblem,
+      todayArenaSummary,
+      submissionsList,
       calendarEntries,
       stats,
       publishedAnnouncements,
@@ -695,7 +866,13 @@ function ChallengeProviderInner({ user, children }) {
       totalParticipants: dashboard?.total_participants ?? leaderboardItems.length,
       xpEvent,
       activeUnlockedBadge: badgeModalQueue[0] || null,
-      submitSolution,
+      fetchArenaOverview,
+      acceptArenaRules,
+      enterArenaFullscreen,
+      saveArenaDraft,
+      recordArenaEvent,
+      exitArenaSession,
+      submitArenaCode,
       dismissBadgeModal,
       clearXpEvent,
       reloadFromStorage,
@@ -722,6 +899,8 @@ function ChallengeProviderInner({ user, children }) {
       activities,
       problems,
       todayProblem,
+      todayArenaSummary,
+      submissionsList,
       calendarEntries,
       stats,
       publishedAnnouncements,
@@ -729,7 +908,13 @@ function ChallengeProviderInner({ user, children }) {
       leaderboardItems,
       xpEvent,
       badgeModalQueue,
-      submitSolution,
+      fetchArenaOverview,
+      acceptArenaRules,
+      enterArenaFullscreen,
+      saveArenaDraft,
+      recordArenaEvent,
+      exitArenaSession,
+      submitArenaCode,
       dismissBadgeModal,
       clearXpEvent,
       reloadFromStorage,

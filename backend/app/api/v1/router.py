@@ -14,6 +14,7 @@ from app.api.v1.endpoints.admin_students import router as admin_students_router
 from app.api.v1.endpoints.admin_submissions import router as admin_submissions_router
 from app.api.v1.endpoints.auth_admin import router as auth_admin_router
 from app.api.v1.endpoints.auth_student import router as auth_student_router
+from app.api.v1.endpoints.student_arena import router as student_arena_router
 from app.api.v1.endpoints.student_competition import router as student_competition_router
 from app.api.v1.endpoints.student_leaderboard import router as student_leaderboard_router
 from app.api.v1.endpoints.student_notifications import (
@@ -24,6 +25,7 @@ from app.api.v1.endpoints.student_submissions import router as student_submissio
 api_v1_router = APIRouter()
 api_v1_router.include_router(auth_student_router)
 api_v1_router.include_router(auth_admin_router)
+api_v1_router.include_router(student_arena_router)
 api_v1_router.include_router(student_competition_router)
 api_v1_router.include_router(student_submissions_router)
 api_v1_router.include_router(student_leaderboard_router)

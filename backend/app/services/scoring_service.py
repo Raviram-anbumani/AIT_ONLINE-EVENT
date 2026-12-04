@@ -6,10 +6,9 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.time_ist import (
     CompetitionContext,
     ensure_utc,
-    is_within_submission_window,
-    to_competition_tz,
 )
-from app.db.validators import parse_hhmm_to_minutes
+from app.db.validators import DEFAULT_CODING_TIME_BONUS_TIERS
+from app.models.coding_session import CodingSession
 from app.models.competition import CompetitionSettings
 from app.models.daily_login import DailyLogin
 from app.models.scoring_config import ScoringConfig
@@ -34,40 +33,78 @@ def resolve_difficulty_points(difficulty: str, cfg: ScoringConfig) -> int:
     return mapping.get(difficulty, 0)
 
 
-def calculate_time_bonus_from_config(
-    submitted_at_utc: datetime,
-    challenge_date: date,
+def get_student_challenge_active_seconds(
+    db: Session,
     *,
-    comp_settings: CompetitionSettings,
+    student_id: str,
+    challenge_id: str,
+) -> int:
+    """
+    Authoritative active solving duration in seconds accumulated across all permitted
+    coding sessions for this student and challenge.
+    """
+    durations = list(
+        db.scalars(
+            select(CodingSession.active_duration_seconds).where(
+                CodingSession.student_id == student_id,
+                CodingSession.challenge_id == challenge_id,
+            )
+        ).all()
+    )
+    return sum(max(0, int(val or 0)) for val in durations)
+
+
+def calculate_coding_active_time_bonus(
+    active_seconds: int,
+    *,
     scoring_config: ScoringConfig,
     within_window: bool = True,
 ) -> int:
     """
-    Calculate time bonus strictly from the original server-recorded `submitted_at`
-    converted to the competition timezone (Asia/Kolkata), never from verification time.
+    Calculate bonus points strictly from accumulated active coding time (in seconds)
+    against the disjoint configured tiers. Old hourly submission bonuses are removed.
     """
-    if not within_window:
+    if not within_window or not getattr(scoring_config, "coding_time_bonus_enabled", True):
         return 0
 
-    tz_name = comp_settings.timezone or "Asia/Kolkata"
-    if not is_within_submission_window(
-        submitted_at_utc,
-        challenge_date,
-        window_start=comp_settings.submission_window_start,
-        window_end=comp_settings.submission_window_end,
-        tz_name=tz_name,
-    ):
-        return 0
-
-    local_dt = to_competition_tz(submitted_at_utc, tz_name)
-    minute_of_day = local_dt.hour * 60 + local_dt.minute
-
-    for interval in scoring_config.time_bonus_intervals_json:
-        start_min = parse_hhmm_to_minutes(str(interval["startTime"]))
-        end_min = parse_hhmm_to_minutes(str(interval["endTime"]))
-        if start_min <= minute_of_day <= end_min:
-            return max(0, int(interval["bonus"]))
+    safe_sec = max(0, int(active_seconds or 0))
+    tiers = (
+        scoring_config.coding_time_bonus_tiers_json
+        or DEFAULT_CODING_TIME_BONUS_TIERS
+    )
+    for tier in tiers:
+        min_s = int(tier.get("min_seconds", 0))
+        max_s = tier.get("max_seconds")
+        if max_s is None:
+            if safe_sec >= min_s:
+                return max(0, int(tier.get("bonus", 0)))
+        else:
+            if min_s <= safe_sec <= int(max_s):
+                return max(0, int(tier.get("bonus", 0)))
     return 0
+
+
+def calculate_time_bonus_from_config(
+    submitted_at_utc: datetime,
+    challenge_date: date | None,
+    *,
+    comp_settings: CompetitionSettings,
+    scoring_config: ScoringConfig,
+    within_window: bool = True,
+    active_coding_seconds: int | None = None,
+) -> int:
+    """
+    Evaluate coding active-time bonus for a submission.
+    Old hour-of-day bonus intervals are discontinued and no longer calculated.
+    """
+    _ = (submitted_at_utc, challenge_date, comp_settings)
+    if active_coding_seconds is None:
+        return 0
+    return calculate_coding_active_time_bonus(
+        active_coding_seconds,
+        scoring_config=scoring_config,
+        within_window=within_window,
+    )
 
 
 def score_accepted_submission(
@@ -77,25 +114,41 @@ def score_accepted_submission(
     comp_settings: CompetitionSettings,
     ctx: CompetitionContext,
     awarded_at_utc: datetime,
+    violation_deduction: int = 0,
 ) -> dict[str, int]:
     """
-    Atomically award difficulty points, IST time bonus, streak milestones, optional
-    completion bonus (only when explicitly enabled in active config), and achievements.
-    Must be invoked inside the active accept_submission transaction prior to commit.
+    Atomically award difficulty points, coding active-time bonus, streak milestones,
+    optional completion bonus (when enabled), and achievements upon first acceptance.
+    Preserves historical records; prevents duplicate point grants via idempotency keys.
     """
     cfg = load_active_scoring_config(db)
     awarded_ts = ensure_utc(awarded_at_utc)
-    submitted_ts = ensure_utc(submission.submitted_at)
     challenge = submission.challenge
 
     diff_points = resolve_difficulty_points(challenge.difficulty, cfg)
-    time_bonus_points = calculate_time_bonus_from_config(
-        submitted_ts,
-        challenge.challenge_date,
-        comp_settings=comp_settings,
-        scoring_config=cfg,
-        within_window=submission.within_window,
+
+    active_seconds = get_student_challenge_active_seconds(
+        db,
+        student_id=submission.student_id,
+        challenge_id=submission.challenge_id,
     )
+    if active_seconds == 0 and submission.active_solving_seconds:
+        active_seconds = max(0, int(submission.active_solving_seconds or 0))
+
+    has_arena_time = (
+        submission.submission_mode == "coding_arena" or active_seconds > 0
+    )
+    time_bonus_points = (
+        calculate_coding_active_time_bonus(
+            active_seconds,
+            scoring_config=cfg,
+            within_window=submission.within_window,
+        )
+        if has_arena_time
+        else 0
+    )
+
+    deduction_points = max(0, int(violation_deduction or 0))
 
     if diff_points > 0:
         create_point_transaction_idempotent(
@@ -112,13 +165,31 @@ def score_accepted_submission(
         )
 
     if time_bonus_points > 0:
+        mins = active_seconds // 60
+        secs = active_seconds % 60
         create_point_transaction_idempotent(
             db,
             student_id=submission.student_id,
             transaction_type="time_bonus",
             points=time_bonus_points,
-            description=f"Day {submission.competition_day} IST submission time bonus",
+            description=(
+                f"Day {submission.competition_day} coding active-time bonus ({mins}m {secs:02d}s)"
+            ),
             idempotency_key=f"submission:{submission.id}:time_bonus",
+            scoring_config_version=cfg.version,
+            related_submission_id=submission.id,
+            competition_day=submission.competition_day,
+            created_at=awarded_ts,
+        )
+
+    if deduction_points > 0:
+        create_point_transaction_idempotent(
+            db,
+            student_id=submission.student_id,
+            transaction_type="manual_adjustment",
+            points=-deduction_points,
+            description=f"Day {submission.competition_day} proctoring deduction",
+            idempotency_key=f"submission:{submission.id}:deduction",
             scoring_config_version=cfg.version,
             related_submission_id=submission.id,
             competition_day=submission.competition_day,
@@ -190,6 +261,7 @@ def score_accepted_submission(
         "scoring_config_version": cfg.version,
         "difficulty_points": diff_points,
         "time_bonus_points": time_bonus_points,
+        "deduction_points": deduction_points,
         "streak_milestones_awarded": len(new_milestones),
         "completion_bonus_points": completion_bonus_points,
     }
@@ -205,6 +277,7 @@ def score_daily_login(
     Award configured daily login points once inside the active login transaction.
     Returns (awarded_points, scoring_config_version).
     """
+    _ = comp_settings
     cfg = load_active_scoring_config(db)
     login_pts = max(0, int(cfg.login_points))
 

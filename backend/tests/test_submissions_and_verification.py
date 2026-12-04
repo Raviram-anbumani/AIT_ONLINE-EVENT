@@ -183,7 +183,8 @@ def test_student_submission_validation_manipulation_and_url_security(
         assert item["attempt_number"] == 1
         assert item["status"] == "pending"
         assert item["within_window"] is True
-        assert item["leetcode_submission_id"] == "880004"
+        assert "leetcode_submission_id" not in item
+        assert "submission_url" not in item
 
         # Verify ownership stored in DB matches authenticated student_a and zero points awarded
         db_sub = db_session.get(Submission, item["id"])
@@ -441,15 +442,15 @@ def test_multiple_rejected_attempts_resubmission_and_history_privacy(
         )
         assert att3.status_code == 409
 
-    # Day 9 (Easy = 10 pts) submitted at 14:00 IST (+10 time bonus) -> 2 immutable ledger entries (total 20 pts)
-    assert db_session.scalar(select(func.count(PointTransaction.id))) == 2
+    # Day 9 (Easy = 10 pts) submitted outside Coding Arena -> 1 difficulty ledger entry (total 10 pts)
+    assert db_session.scalar(select(func.count(PointTransaction.id))) == 1
     assert (
         db_session.scalar(
             select(func.sum(PointTransaction.points)).where(
                 PointTransaction.student_id == student_a.id
             )
         )
-        == 20
+        == 10
     )
 
     # Student history: pagination, filtering, rejection_reason visible, reviewer_note hidden
@@ -896,8 +897,8 @@ def test_admin_scoring_preview_and_out_of_window_override_policy(
         assert q_res.status_code == 200
         item = next(x for x in q_res.json()["data"]["items"] if x["id"] == sub_id)
         assert item["expected_difficulty_points"] == 20
-        assert item["expected_time_bonus"] == 16
-        assert item["expected_solve_total"] == 36
+        assert item["expected_time_bonus"] == 0
+        assert item["expected_solve_total"] == 20
 
         # Normal in-window acceptance without override flag
         acc_res = client.post(
@@ -907,7 +908,7 @@ def test_admin_scoring_preview_and_out_of_window_override_policy(
         )
         assert acc_res.status_code == 200
         assert acc_res.json()["data"]["awarded_difficulty_points"] == 20
-        assert acc_res.json()["data"]["awarded_time_bonus"] == 16
+        assert acc_res.json()["data"]["awarded_time_bonus"] == 0
 
     # Out-of-window submission on Day 2 (late timestamp)
     late_sub = Submission(

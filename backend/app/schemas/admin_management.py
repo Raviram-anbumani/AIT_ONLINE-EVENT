@@ -5,9 +5,11 @@ from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.arena_config import LANGUAGE_MAP
 from app.db.validators import (
+    DEFAULT_CODING_TIME_BONUS_TIERS,
+    validate_coding_time_bonus_tiers_config,
     validate_streak_milestones_config,
-    validate_time_bonus_intervals_config,
 )
 from app.schemas.competition import EarnedAchievementItem
 from app.schemas.submission import AdminSubmissionItem, StudentSubmissionItem
@@ -51,25 +53,45 @@ def parse_and_validate_leetcode_problem_url(raw_url: str) -> tuple[str, str]:
 class AdminChallengeCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    day_number: int = Field(..., ge=1, le=366)
-    challenge_date: date
+    day_number: int | None = Field(default=None, ge=1, le=366)
+    challenge_date: date | None = None
+    save_to_pool: bool = False
     title: str = Field(..., min_length=2, max_length=200)
-    leetcode_number: int = Field(..., ge=1, le=100000)
+    leetcode_number: int = Field(default=0, ge=0, le=100000)
     leetcode_url: str = Field(..., min_length=15, max_length=500)
     difficulty: Literal["Easy", "Medium", "Hard"]
-    topic: str = Field(..., min_length=2, max_length=120)
+    topic: str = Field(default="General", min_length=2, max_length=120)
     estimated_time: str = Field(default="25 min", min_length=2, max_length=40)
     description: Annotated[
         str,
         Field(
             validation_alias=AliasChoices("description", "summary"),
             min_length=5,
-            max_length=5000,
+            max_length=15000,
         ),
     ]
     hint: str = Field(default="", max_length=2000)
-    schedule_status: Literal["scheduled", "draft"] = "scheduled"
+    input_format: str = Field(default="", max_length=4000)
+    output_format: str = Field(default="", max_length=4000)
+    examples: list[dict] | None = None
+    constraints_text: str = Field(default="", max_length=4000)
+    supported_languages: list[str] | None = None
+    starter_code: dict[str, str] | None = None
+    schedule_status: Literal["scheduled", "draft", "pool"] = "scheduled"
     internal_notes: str = Field(default="", max_length=2000)
+
+    @field_validator("supported_languages")
+    @classmethod
+    def validate_supported_languages(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        cleaned = [lang.strip().lower() for lang in value if isinstance(lang, str) and lang.strip()]
+        invalid = [lang for lang in cleaned if lang not in LANGUAGE_MAP]
+        if invalid:
+            raise ValueError(f"Unsupported language id(s): {', '.join(invalid)}")
+        if not cleaned:
+            raise ValueError("Select at least one supported programming language.")
+        return cleaned
 
     @field_validator("title", "topic", "estimated_time", "description")
     @classmethod
@@ -92,7 +114,7 @@ class AdminChallengeUpdateRequest(BaseModel):
     day_number: int | None = Field(default=None, ge=1, le=366)
     challenge_date: date | None = None
     title: str | None = Field(default=None, min_length=2, max_length=200)
-    leetcode_number: int | None = Field(default=None, ge=1, le=100000)
+    leetcode_number: int | None = Field(default=None, ge=0, le=100000)
     leetcode_url: str | None = Field(default=None, min_length=15, max_length=500)
     difficulty: Literal["Easy", "Medium", "Hard"] | None = None
     topic: str | None = Field(default=None, min_length=2, max_length=120)
@@ -103,12 +125,82 @@ class AdminChallengeUpdateRequest(BaseModel):
             default=None,
             validation_alias=AliasChoices("description", "summary"),
             min_length=5,
-            max_length=5000,
+            max_length=15000,
         ),
     ]
     hint: str | None = Field(default=None, max_length=2000)
-    schedule_status: Literal["scheduled", "draft"] | None = None
+    input_format: str | None = Field(default=None, max_length=4000)
+    output_format: str | None = Field(default=None, max_length=4000)
+    examples: list[dict] | None = None
+    constraints_text: str | None = Field(default=None, max_length=4000)
+    supported_languages: list[str] | None = None
+    starter_code: dict[str, str] | None = None
+    schedule_status: Literal["scheduled", "draft", "pool"] | None = None
     internal_notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("supported_languages")
+    @classmethod
+    def validate_supported_languages(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        cleaned = [lang.strip().lower() for lang in value if isinstance(lang, str) and lang.strip()]
+        invalid = [lang for lang in cleaned if lang not in LANGUAGE_MAP]
+        if invalid:
+            raise ValueError(f"Unsupported language id(s): {', '.join(invalid)}")
+        if not cleaned:
+            raise ValueError("Select at least one supported programming language.")
+        return cleaned
+
+
+class AdminChallengeReplaceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    confirm_replace: bool = False
+    reason: str | None = Field(default=None, max_length=500)
+    pool_challenge_id: str | None = Field(default=None, max_length=36)
+    title: str | None = Field(default=None, min_length=2, max_length=200)
+    leetcode_url: str | None = Field(default=None, min_length=15, max_length=500)
+    difficulty: Literal["Easy", "Medium", "Hard"] | None = None
+    topic: str | None = Field(default=None, min_length=2, max_length=120)
+    estimated_time: str | None = Field(default=None, min_length=2, max_length=40)
+    description: Annotated[
+        str | None,
+        Field(
+            default=None,
+            validation_alias=AliasChoices("description", "summary"),
+            min_length=5,
+            max_length=15000,
+        ),
+    ]
+    hint: str | None = Field(default=None, max_length=2000)
+    input_format: str | None = Field(default=None, max_length=4000)
+    output_format: str | None = Field(default=None, max_length=4000)
+    examples: list[dict] | None = None
+    constraints_text: str | None = Field(default=None, max_length=4000)
+    supported_languages: list[str] | None = None
+    starter_code: dict[str, str] | None = None
+    internal_notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("leetcode_url")
+    @classmethod
+    def validate_replace_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        canonical, _ = parse_and_validate_leetcode_problem_url(value)
+        return canonical
+
+    @field_validator("supported_languages")
+    @classmethod
+    def validate_replace_langs(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        cleaned = [lang.strip().lower() for lang in value if isinstance(lang, str) and lang.strip()]
+        invalid = [lang for lang in cleaned if lang not in LANGUAGE_MAP]
+        if invalid:
+            raise ValueError(f"Unsupported language id(s): {', '.join(invalid)}")
+        if not cleaned:
+            raise ValueError("Select at least one supported programming language.")
+        return cleaned
 
     @field_validator("title", "topic", "estimated_time", "description")
     @classmethod
@@ -314,6 +406,16 @@ class StreakMilestoneSchema(BaseModel):
     label: str | None = None
 
 
+class CodingTimeBonusTierSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str | None = None
+    min_seconds: int = Field(..., ge=0)
+    max_seconds: int | None = Field(default=None, ge=0)
+    bonus: int = Field(..., ge=0, le=10000)
+    label: str | None = None
+
+
 class ScoringConfigItem(BaseModel):
     id: str
     version: int
@@ -323,8 +425,10 @@ class ScoringConfigItem(BaseModel):
     login_points: int
     completion_bonus: int
     completion_bonus_enabled: bool
+    coding_time_bonus_enabled: bool = True
+    coding_time_bonus_tiers: list[dict] = Field(default_factory=list)
     streak_milestones: list[dict]
-    time_bonus_intervals: list[dict]
+    time_bonus_intervals: list[dict] = Field(default_factory=list)
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -343,14 +447,20 @@ class AdminScoringConfigCreateRequest(BaseModel):
     login_points: int = Field(..., ge=0, le=1000)
     completion_bonus: int = Field(default=0, ge=0, le=10000)
     completion_bonus_enabled: bool = False
+    coding_time_bonus_enabled: bool = True
+    coding_time_bonus_tiers: list[CodingTimeBonusTierSchema] | None = None
     streak_milestones: list[StreakMilestoneSchema]
-    time_bonus_intervals: list[TimeBonusIntervalSchema]
+    time_bonus_intervals: list[TimeBonusIntervalSchema] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_nested_schedules(self) -> "AdminScoringConfigCreateRequest":
-        raw_intervals = [item.model_dump() for item in self.time_bonus_intervals]
+        raw_tiers = (
+            [item.model_dump() for item in self.coding_time_bonus_tiers]
+            if self.coding_time_bonus_tiers is not None
+            else [dict(t) for t in DEFAULT_CODING_TIME_BONUS_TIERS]
+        )
         raw_milestones = [item.model_dump() for item in self.streak_milestones]
-        validate_time_bonus_intervals_config(raw_intervals, require_full_day=True)
+        validate_coding_time_bonus_tiers_config(raw_tiers)
         validate_streak_milestones_config(raw_milestones)
         return self
 
@@ -439,6 +549,29 @@ class PaginatedAdminAuditLogsData(BaseModel):
     total_pages: int
 
 
+class AdminExcelImportBatchItem(BaseModel):
+    id: str
+    filename: str
+    admin_name: str
+    total_non_empty_rows: int
+    valid_rows_count: int
+    assigned_count: int
+    pooled_count: int
+    replaced_count: int
+    skipped_conflicts_count: int
+    skipped_invalid_count: int
+    missing_slots_remaining: int
+    summary_message: str
+    created_at: datetime
+
+
+class AdminDailySubmissionPoint(BaseModel):
+    day: int
+    accepted: int = 0
+    pending: int = 0
+    rejected: int = 0
+
+
 class AdminDashboardData(BaseModel):
     competition_name: str
     competition_status: Literal["upcoming", "active", "completed"]
@@ -449,15 +582,27 @@ class AdminDashboardData(BaseModel):
     total_registered_students: int
     active_students: int
     suspended_students: int
+    active_participants_count: int = 0
+    assigned_challenges: int = 0
     scheduled_challenges: int
     draft_challenges: int
     published_challenges: int
+    upcoming_challenges: int = 0
+    missing_challenge_slots: int = 0
+    pool_challenges_count: int = 0
+    today_challenge_assigned: bool = False
+    today_challenge_id: str | None = None
+    today_challenge_title: str | None = None
+    today_challenge_status: str = "unassigned"
     pending_submissions: int
     accepted_submissions: int
     rejected_submissions: int
+    total_problems_solved: int = 0
     total_points_awarded: int
+    daily_submission_series: list[AdminDailySubmissionPoint] = Field(default_factory=list)
     recent_admin_activity: list[AdminAuditLogItem]
     recent_submissions: list[AdminSubmissionItem]
+    recent_imports: list[AdminExcelImportBatchItem] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -479,6 +624,7 @@ class AdminCompetitionSettingsItem(BaseModel):
     event_status: Literal["upcoming", "active", "completed"]
     allow_admin_point_adjustments: bool
     leaderboard_frozen: bool
+    supported_languages: list[str] = Field(default_factory=list)
     updated_at: datetime
 
 
@@ -495,8 +641,22 @@ class AdminCompetitionSettingsUpdateRequest(BaseModel):
     event_status: Literal["upcoming", "active", "completed"] | None = None
     allow_admin_point_adjustments: bool | None = None
     leaderboard_frozen: bool | None = None
+    supported_languages: list[str] | None = None
     confirm_date_change: bool = False
     reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("supported_languages")
+    @classmethod
+    def validate_supported_languages(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        cleaned = [lang.strip().lower() for lang in value if isinstance(lang, str) and lang.strip()]
+        invalid = [lang for lang in cleaned if lang not in LANGUAGE_MAP]
+        if invalid:
+            raise ValueError(f"Unsupported language id(s): {', '.join(invalid)}")
+        if not cleaned:
+            raise ValueError("Select at least one supported programming language.")
+        return cleaned
 
 
 class AdminDateChangePreviewRequest(BaseModel):
@@ -557,6 +717,7 @@ class AdminExcelExistingChallengeInfo(BaseModel):
 class AdminExcelPreviewRow(BaseModel):
     excel_row: int
     sequence_index: int
+    valid_sequence_index: int | None = None
     competition_day: int | None = None
     competition_date: date | None = None
     title: str
@@ -565,12 +726,21 @@ class AdminExcelPreviewRow(BaseModel):
     difficulty: str
     topic: str = ""
     summary: str = ""
+    input_format: str = ""
+    output_format: str = ""
+    constraints_text: str = ""
+    example_input: str = ""
+    example_output: str = ""
+    example_explanation: str = ""
+    supported_languages: list[str] = Field(default_factory=list)
+    starter_code: dict[str, str] = Field(default_factory=dict)
     internal_notes: str = ""
     import_status: Literal[
         "Ready",
         "Conflict",
         "Protected Conflict",
         "Invalid",
+        "Queued (Pool)",
         "Extra (Skipped)",
         "Extra (Invalid)",
     ]
@@ -591,6 +761,7 @@ class AdminExcelImportPreviewData(BaseModel):
     invalid_rows_count: int
     invalid_in_window_count: int
     problems_to_schedule: int
+    pooled_count: int = 0
     conflicts_count: int
     replaceable_conflicts_count: int
     protected_conflicts_count: int
@@ -604,8 +775,10 @@ class AdminExcelImportPreviewData(BaseModel):
 
 
 class AdminExcelImportCommitResult(BaseModel):
+    batch_id: str | None = None
     imported_count: int
     created_count: int
+    pooled_count: int = 0
     replaced_count: int
     skipped_conflicts_count: int
     skipped_invalid_count: int
@@ -614,3 +787,58 @@ class AdminExcelImportCommitResult(BaseModel):
     total_competition_days: int
     scheduled_days: list[int] = Field(default_factory=list)
     summary_message: str
+
+
+# ---------------------------------------------------------------------------
+# Safe Database Cleanup / Truncate Details
+# ---------------------------------------------------------------------------
+class AdminDatabaseCleanupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_phrase: str = Field(..., min_length=1, max_length=64)
+
+
+class AdminDatabaseCleanupResult(BaseModel):
+    operation: Literal["submissions_and_communications", "all_student_data"]
+    status: Literal["completed"]
+    executed_at_utc: datetime
+    executed_at_ist: datetime
+    admin_id: str
+    admin_name: str
+    audit_log_id: str
+    total_deleted: int
+    deleted_counts: dict[str, int]
+    preserved_counts: dict[str, int]
+    post_cleanup_verified: bool
+    policy_notes: list[str]
+
+
+class AdminTruncateProblemsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_phrase: str = Field(..., min_length=1, max_length=64)
+    confirm_execute: bool = True
+
+    @field_validator("confirm_execute")
+    @classmethod
+    def must_confirm(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("Final confirmation is required to truncate problems.")
+        return True
+
+
+class AdminTruncateProblemsResult(BaseModel):
+    operation: Literal["future_problems", "all_problems"]
+    status: Literal["completed"]
+    executed_at_utc: datetime
+    executed_at_ist: datetime
+    admin_id: str
+    admin_name: str
+    audit_log_id: str
+    deleted_count: int
+    archived_count: int
+    cleared_days: list[int] = Field(default_factory=list)
+    preserved_counts: dict[str, int]
+    post_truncate_verified: bool
+    summary_message: str
+

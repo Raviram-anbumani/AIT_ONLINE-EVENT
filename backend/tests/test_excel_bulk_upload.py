@@ -23,14 +23,9 @@ from app.models.competition import CompetitionSettings
 from app.models.submission import Submission
 from tests.test_student_competition import _create_student_and_login, freeze_clock
 
-HEADERS = [
-    "Problem Title",
-    "LeetCode Problem URL",
-    "Difficulty",
-    "Topic / Pattern",
-    "Student-Visible Summary",
-    "Internal Club Notes",
-]
+from app.services.admin_excel_service import ALL_CANONICAL_COLUMNS
+
+HEADERS = list(ALL_CANONICAL_COLUMNS)
 
 
 def _make_xlsx(rows: list[list[object]], headers: list[str] | None = HEADERS, sheet_name: str = "Problems") -> bytes:
@@ -53,10 +48,21 @@ def _valid_problem_rows(count: int, *, offset: int = 1) -> list[list[object]]:
         rows.append(
             [
                 f"Sample Problem {i}",
-                f"https://leetcode.com/problems/sample-problem-{i}/",
                 diffs[(i - 1) % 3],
-                "Arrays",
+                f"https://leetcode.com/problems/sample-problem-{i}/",
                 f"Solve sample problem {i} concisely.",
+                f"Input for {i}",
+                f"Output for {i}",
+                f"1 <= n <= 10^5",
+                f"n = {i}",
+                f"{i}",
+                f"Explanation {i}",
+                "C, C++, Java, Python 3, JavaScript",
+                "/* C */",
+                "// C++",
+                "// Java",
+                "class Solution:\n    pass",
+                "// JS",
                 f"Club note {i}",
             ]
         )
@@ -120,8 +126,9 @@ def test_excel_template_download_and_no_auto_db_insert(
     assert "Problems" in wb.sheetnames
     assert "Instructions" in wb.sheetnames
     ws = wb["Problems"]
-    got_headers = [ws.cell(row=1, column=i).value for i in range(1, 7)]
+    got_headers = [ws.cell(row=1, column=i).value for i in range(1, len(HEADERS) + 1)]
     assert got_headers == HEADERS
+    assert len(got_headers) == 17
     assert ws.freeze_panes == "A2"
     assert db_session.scalar(select(func.count(Challenge.id))) == 0
 
@@ -166,10 +173,14 @@ def test_excel_upload_13_days_10_problems_20_problems_and_1_day(
         cdata = commit_res.json()["data"]
         assert cdata["imported_count"] == 10
         assert cdata["remaining_empty_slots"] == 3
-        assert "Successfully scheduled 10 problems across competition Days 1–10. 3 competition days remain unscheduled." == cdata["summary_message"]
+        assert cdata["pooled_count"] == 0
+        assert (
+            "Assigned 10 problem(s) to schedule, queued 0 to Problem Pool. 3 competition day(s) remain missing/unassigned."
+            == cdata["summary_message"]
+        )
         assert db_session.scalar(select(func.count(Challenge.id))) == 10
 
-        # Student sees Day 1-3 (active/past) and Day 4-10 strictly locked/hidden; Days 11-13 unscheduled
+        # Student sees Day 1-3 (active/past) and Day 4-10 strictly locked/hidden; Days 11-13 missing without LeetCode exposure
         cal = client.get(
             "/api/v1/student/calendar",
             headers={"Authorization": f"Bearer {stu_tok}"},
@@ -178,14 +189,18 @@ def test_excel_upload_13_days_10_problems_20_problems_and_1_day(
         by_day = {d["day_number"]: d for d in cal["days"]}
         assert by_day[1]["date"] == "2026-11-29"
         assert by_day[3]["challenge"]["title"] == "Sample Problem 3"  # Today is Dec 1 = Day 3
+        assert "leetcode_url" not in by_day[3]["challenge"]
         assert by_day[4]["is_locked"] is True
         assert by_day[4]["challenge"] is None  # Future confidentiality preserved
+        assert by_day[11]["state"] == "Upcoming"
+        assert by_day[11]["is_locked"] is True
 
         today = client.get(
             "/api/v1/student/challenges/today",
             headers={"Authorization": f"Bearer {stu_tok}"},
         ).json()["data"]
         assert today["challenge"]["title"] == "Sample Problem 3"
+        assert "leetcode_url" not in today["challenge"]
 
         # Audit log recorded
         audit = db_session.scalar(
@@ -202,7 +217,7 @@ def test_excel_upload_13_days_10_problems_20_problems_and_1_day(
         )
         assert repeat_res.status_code == 409
 
-        # Case C: Clear & upload 20 problems into 13-day competition -> imports strictly first 13
+        # Case C: Clear & upload 20 problems into 13-day competition -> schedules First 13, queues remaining 7 to Pool
         db_session.query(Challenge).delete()
         db_session.commit()
         xlsx_20 = _make_xlsx(_valid_problem_rows(20))
@@ -213,7 +228,7 @@ def test_excel_upload_13_days_10_problems_20_problems_and_1_day(
         ).json()["data"]
         assert prev_20["valid_problems_detected"] == 20
         assert prev_20["problems_to_schedule"] == 13
-        assert prev_20["extra_problems_skipped"] == 7
+        assert prev_20["pooled_count"] == 7
         assert prev_20["remaining_empty_slots"] == 0
 
         com_20 = client.post(
@@ -224,10 +239,11 @@ def test_excel_upload_13_days_10_problems_20_problems_and_1_day(
         )
         assert com_20.status_code == 201
         assert com_20.json()["data"]["imported_count"] == 13
-        assert com_20.json()["data"]["extra_problems_skipped"] == 7
-        assert db_session.scalar(select(func.count(Challenge.id))) == 13
+        assert com_20.json()["data"]["pooled_count"] == 7
+        assert db_session.scalar(select(func.count(Challenge.id)).where(Challenge.schedule_status == "scheduled")) == 13
+        assert db_session.scalar(select(func.count(Challenge.id)).where(Challenge.schedule_status == "pool")) == 7
 
-        # Case D: 1-day competition with multiple problems -> imports only 1
+        # Case D: 1-day competition with 5 problems -> schedules Day 1 cleanly & queues 4 to Pool
         db_session.query(Challenge).delete()
         comp = db_session.scalar(select(CompetitionSettings))
         comp.start_date = date(2026, 12, 1)
@@ -243,7 +259,7 @@ def test_excel_upload_13_days_10_problems_20_problems_and_1_day(
         )
         assert com_1.status_code == 201
         assert com_1.json()["data"]["imported_count"] == 1
-        assert com_1.json()["data"]["extra_problems_skipped"] == 4
+        assert com_1.json()["data"]["pooled_count"] == 4
 
 
 def test_excel_cross_year_blank_rows_validation_and_non_shifting(
@@ -253,20 +269,28 @@ def test_excel_cross_year_blank_rows_validation_and_non_shifting(
 
     with freeze_clock(datetime(2026, 12, 20, 9, 0, 0, tzinfo=IST)):
         # Blank rows ignored cleanly; cross-year dates resolved sequentially
+        simple_headers = [
+            "Problem Title",
+            "LeetCode Problem URL",
+            "Difficulty",
+            "Topic / Pattern",
+            "Student-Visible Summary",
+            "Internal Club Notes",
+        ]
         rows_with_blanks = [
-            ["Two Sum", "https://leetcode.com/problems/two-sum/", "Easy", "Hash Table", "", ""],
+            ["Two Sum", "https://leetcode.com/problems/two-sum/", "Easy", "Hash Table", "Find indices adding to target.", ""],
             [None, None, None, None, None, None],
             ["   ", "", "", "", "", ""],
-            ["3Sum", "https://leetcode.com/problems/3sum/", "Medium", "Two Pointers", "", ""],
-            ["Jump Game", "https://leetcode.com/problems/jump-game/", "Medium", "", "", ""],
-            ["Merge Intervals", "https://leetcode.com/problems/merge-intervals/", "Medium", "", "", ""],
-            ["Word Break", "https://leetcode.com/problems/word-break/", "Medium", "", "", ""],
-            ["Edit Distance", "https://leetcode.com/problems/edit-distance/", "Hard", "", "", ""],
+            ["3Sum", "https://leetcode.com/problems/3sum/", "Medium", "Two Pointers", "Find triplets summing to 0.", ""],
+            ["Jump Game", "https://leetcode.com/problems/jump-game/", "Medium", "", "Reach last index.", ""],
+            ["Merge Intervals", "https://leetcode.com/problems/merge-intervals/", "Medium", "", "Merge overlapping ranges.", ""],
+            ["Word Break", "https://leetcode.com/problems/word-break/", "Medium", "", "Segment string by dictionary.", ""],
+            ["Edit Distance", "https://leetcode.com/problems/edit-distance/", "Hard", "", "Minimum edit operations.", ""],
         ]
         prev = client.post(
             "/api/v1/admin/challenges/bulk-upload/preview",
             headers={"Authorization": f"Bearer {adm_tok}"},
-            files={"file": ("blanks.xlsx", _make_xlsx(rows_with_blanks), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            files={"file": ("blanks.xlsx", _make_xlsx(rows_with_blanks, headers=simple_headers), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
         ).json()["data"]
         assert prev["blank_rows_ignored"] == 2
         assert prev["valid_problems_detected"] == 6
@@ -279,17 +303,18 @@ def test_excel_cross_year_blank_rows_validation_and_non_shifting(
             "2027-01-02",
         ]
 
-        # Invalid rows: bad difficulty, missing URL, missing title, duplicate URL, bad URL
+        # Invalid rows skipped cleanly under First-N valid ordering:
+        # Row 2 (Two Sum) -> Day 1; Rows 3..7 invalid; Row 8 (Valid Row 8) -> Day 2!
         bad_rows = [
-            ["Two Sum", "https://leetcode.com/problems/two-sum/", "Easy", "", "", ""],  # Row 2 -> Day 1
-            ["", "https://leetcode.com/problems/3sum/", "Medium", "", "", ""],  # Row 3 -> Day 2 (Missing title)
-            ["Duplicate", "https://leetcode.com/problems/two-sum/", "Easy", "", "", ""],  # Row 4 -> Day 3 (Dup URL)
-            ["Bad Diff", "https://leetcode.com/problems/bad-diff/", "Extreme", "", "", ""],  # Row 5 -> Day 4 (Invalid difficulty)
-            ["Bad URL", "http://example.com/foo", "Hard", "", "", ""],  # Row 6 -> Day 5 (Invalid URL)
-            ["Missing URL", "", "Hard", "", "", ""],  # Row 7 -> Day 6 (Missing URL)
-            ["Valid Row 8", "https://leetcode.com/problems/valid-row-eight/", "Hard", "", "", ""],  # Row 8 -> Day 7
+            ["Two Sum", "https://leetcode.com/problems/two-sum/", "Easy", "", "Two sum desc.", ""],  # Row 2 -> Day 1
+            ["", "https://leetcode.com/problems/3sum/", "Medium", "", "Missing title.", ""],  # Row 3 -> Invalid
+            ["Duplicate", "https://leetcode.com/problems/two-sum/", "Easy", "", "Dup URL.", ""],  # Row 4 -> Invalid
+            ["Bad Diff", "https://leetcode.com/problems/bad-diff/", "Extreme", "", "Bad difficulty.", ""],  # Row 5 -> Invalid
+            ["Bad URL", "http://example.com/foo", "Hard", "", "Invalid URL.", ""],  # Row 6 -> Invalid
+            ["Missing URL", "", "Hard", "", "Desc present.", ""],  # Row 7 -> Invalid (missing URL)
+            ["Valid Row 8", "https://leetcode.com/problems/valid-row-eight/", "Hard", "", "Valid problem description.", ""],  # Row 8 -> Day 2!
         ]
-        bad_xlsx = _make_xlsx(bad_rows)
+        bad_xlsx = _make_xlsx(bad_rows, headers=simple_headers)
         bad_prev = client.post(
             "/api/v1/admin/challenges/bulk-upload/preview",
             headers={"Authorization": f"Bearer {adm_tok}"},
@@ -297,12 +322,12 @@ def test_excel_cross_year_blank_rows_validation_and_non_shifting(
         ).json()["data"]
         assert bad_prev["invalid_in_window_count"] == 5
         assert bad_prev["can_commit_cleanly"] is False
-        # Crucially: Valid Row 8 stays on Day 7 (2027-01-03), NEVER shifted to Day 2
-        assert bad_prev["rows"][6]["competition_day"] == 7
-        assert bad_prev["rows"][6]["competition_date"] == "2027-01-03"
+        # First-N assignment skips invalid rows cleanly and maps the 2nd valid problem to Day 2 (2026-12-29)
+        assert bad_prev["rows"][6]["competition_day"] == 2
+        assert bad_prev["rows"][6]["competition_date"] == "2026-12-29"
         assert "Row 5: Difficulty must be Easy, Medium or Hard." in bad_prev["rows"][3]["errors"]
 
-        # Blocked by default on commit
+        # Blocked by default on commit when invalid rows exist without skip flag
         blocked = client.post(
             "/api/v1/admin/challenges/bulk-upload/commit",
             headers={"Authorization": f"Bearer {adm_tok}"},
@@ -312,7 +337,7 @@ def test_excel_cross_year_blank_rows_validation_and_non_shifting(
         assert blocked.status_code == 422
         assert db_session.scalar(select(func.count(Challenge.id))) == 0
 
-        # Explicit skip_invalid_rows=True preserves Day 1 and Day 7 without shifting Day 7
+        # Explicit skip_invalid_rows=True packs first 2 valid problems cleanly onto Days [1, 2]
         skipped_commit = client.post(
             "/api/v1/admin/challenges/bulk-upload/commit",
             headers={"Authorization": f"Bearer {adm_tok}"},
@@ -320,7 +345,7 @@ def test_excel_cross_year_blank_rows_validation_and_non_shifting(
             data={"conflict_mode": "cancel", "skip_invalid_rows": "true"},
         )
         assert skipped_commit.status_code == 201
-        assert skipped_commit.json()["data"]["scheduled_days"] == [1, 7]
+        assert skipped_commit.json()["data"]["scheduled_days"] == [1, 2]
 
 
 def test_excel_conflicts_protected_submissions_malformed_and_rollback(
@@ -589,3 +614,105 @@ def test_excel_replace_future_and_restart_persistence(tmp_path: Path) -> None:
     finally:
         app.dependency_overrides.clear()
         engine2.dispose()
+
+
+def test_excel_partial_fill_overflow_pool_and_no_duplicate_pool_slugs(
+    client: TestClient, db_session: Session
+) -> None:
+    """Verify:
+    1) Uploading 24 valid problems into a 30-day competition leaves 6 unassigned slots (`missing_challenge_slots == 6`).
+    2) Uploading overflow rows places extras into the Problem Pool cleanly.
+    3) Re-uploading an overlapping file skips duplicate slugs in the Pool instead of inserting duplicates.
+    """
+    seed_core_reference_data(db_session, include_challenges=False)
+    adm = Admin(
+        id="adm-ex-pool",
+        name="Excel Pool Admin",
+        email="adminofait@svce.ac.in",
+        password_hash=hash_password("ait2026"),
+        role="super_admin",
+        title="Event Admin",
+        department="AIT",
+        is_active=True,
+    )
+    db_session.add(adm)
+    db_session.commit()
+
+    with freeze_clock(datetime(2026, 12, 1, 9, 0, 0, tzinfo=IST)):
+        adm_tok = client.post(
+            "/api/v1/auth/admin/login",
+            json={"email": "adminofait@svce.ac.in", "password": "ait2026"},
+        ).json()["data"]["tokens"]["access_token"]
+
+        # Part A: 24 valid problems into 30-day competition
+        xlsx_24 = _make_xlsx(_valid_problem_rows(24, offset=1))
+        commit_24 = client.post(
+            "/api/v1/admin/challenges/bulk-upload/commit",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            files={"file": ("twentyfour.xlsx", xlsx_24, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={"conflict_mode": "skip_conflicts"},
+        )
+        assert commit_24.status_code == 201, commit_24.text
+        c24_data = commit_24.json()["data"]
+        assert c24_data["created_count"] == 24
+        assert c24_data["pooled_count"] == 0
+
+        dash_24 = client.get(
+            "/api/v1/admin/dashboard",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+        ).json()["data"]
+        assert dash_24["assigned_challenges"] == 24
+        assert dash_24["missing_challenge_slots"] == 6
+        assert dash_24["pool_challenges_count"] == 0
+
+        # Part B: Upload 34-problem sheet with skip_conflicts -> Days 1-24 skipped, Days 25-30 scheduled, rows 31-34 overflow to Pool
+        xlsx_34 = _make_xlsx(_valid_problem_rows(34, offset=1))
+        commit_34 = client.post(
+            "/api/v1/admin/challenges/bulk-upload/commit",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            files={"file": ("thirtyfour.xlsx", xlsx_34, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={"conflict_mode": "skip_conflicts"},
+        )
+        assert commit_34.status_code == 201, commit_34.text
+        c34_data = commit_34.json()["data"]
+        assert c34_data["scheduled_days"] == [25, 26, 27, 28, 29, 30]
+        assert c34_data["pooled_count"] == 4
+
+        dash_30 = client.get(
+            "/api/v1/admin/dashboard",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+        ).json()["data"]
+        assert dash_30["assigned_challenges"] == 30
+        assert dash_30["missing_challenge_slots"] == 0
+        assert dash_30["pool_challenges_count"] == 4
+
+        # Part C: Re-upload 35-problem sheet containing existing Days 1-30 + Pool 31-34 + 1 genuinely new problem (35)
+        xlsx_35 = _make_xlsx(_valid_problem_rows(35, offset=1))
+        # Default (skip_invalid_rows=False) blocks duplicate Pool slugs cleanly with 422
+        blocked_reup = client.post(
+            "/api/v1/admin/challenges/bulk-upload/commit",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            files={"file": ("reupload35.xlsx", xlsx_35, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={"conflict_mode": "skip_conflicts"},
+        )
+        assert blocked_reup.status_code == 422
+
+        # With skip_invalid_rows=true, 31..34 already in Pool are skipped and ONLY Sample Problem 35 is added!
+        commit_35 = client.post(
+            "/api/v1/admin/challenges/bulk-upload/commit",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+            files={"file": ("reupload35.xlsx", xlsx_35, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={"conflict_mode": "skip_conflicts", "skip_invalid_rows": "true"},
+        )
+        assert commit_35.status_code == 201, commit_35.text
+        reup_data = commit_35.json()["data"]
+        assert reup_data["pooled_count"] == 1
+        assert reup_data["skipped_invalid_count"] == 4
+
+        pool_items = client.get(
+            "/api/v1/admin/challenges/pool",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+        ).json()["data"]
+        assert len(pool_items) == 5
+        assert len({item["slug"] for item in pool_items}) == 5
+

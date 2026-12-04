@@ -1,39 +1,31 @@
 /**
- * Centralized automated scoring engine for Dec&Dash.
- * Supports full 24-hour competition days (00:00:00 to 23:59:59 IST) with 24 hourly
- * time-bonus levels (+24 pts at 12 AM down to +1 pt at 11 PM IST), while keeping
- * difficulty, daily login, streak milestones, and time intervals configurable.
+ * Centralized automated scoring engine configuration for Decade Dash.
+ * Uses Coding Active-Time Bonus tiers based on accumulated active coding time
+ * inside the Coding Arena (old hour-of-submission bonus has been removed).
  */
 
-import { getISTParts, isTimestampWithinSubmissionWindow } from './dates';
+import { isTimestampWithinSubmissionWindow } from './dates';
 import { extractAcceptedRuns } from './streaks';
 
-export const DEFAULT_TIME_BONUS_INTERVALS = Array.from({ length: 24 }, (_, hour) => {
-  const hh = String(hour).padStart(2, '0');
-  const displayHour =
-    hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`;
-  return {
-    id: `slot-${hour}`,
-    startTime: `${hh}:00`,
-    endTime: `${hh}:59`,
-    label: `${displayHour} Slot`,
-    bonus: 24 - hour, // 24 down to 1 across all 24 hours
-  };
-});
+export const DEFAULT_CODING_TIME_BONUS_TIERS = [
+  { id: 'tier-15m', min_seconds: 0, max_seconds: 900, bonus: 10, label: '0–15 min' },
+  { id: 'tier-30m', min_seconds: 901, max_seconds: 1800, bonus: 8, label: '>15–30 min' },
+  { id: 'tier-45m', min_seconds: 1801, max_seconds: 2700, bonus: 6, label: '>30–45 min' },
+  { id: 'tier-60m', min_seconds: 2701, max_seconds: 3600, bonus: 4, label: '>45–60 min' },
+  { id: 'tier-90m', min_seconds: 3601, max_seconds: 5400, bonus: 2, label: '>60–90 min' },
+  { id: 'tier-over', min_seconds: 5401, max_seconds: null, bonus: 0, label: '>90 min' },
+];
 
 export const DEFAULT_SCORING_CONFIG = {
   submissionWindowStart: '00:00:00',
   submissionWindowEnd: '23:59:59',
   submissionWindowStartHour: 0,
   submissionWindowEndHour: 24,
-  timeBonusMode: 'configurable_24h_intervals',
-  timeBonusIntervals: DEFAULT_TIME_BONUS_INTERVALS,
-  timeBonusSchedule: Array.from({ length: 24 }, (_, hour) => ({
-    hour,
-    label: `${hour === 0 ? 12 : hour > 12 ? hour - 12 : hour}:00 ${hour < 12 ? 'AM' : 'PM'}`,
-    bonus: 24 - hour,
-    fullDayReferenceBonus: 24 - hour,
-  })),
+  timeBonusMode: 'coding_active_time_tiers',
+  codingTimeBonusEnabled: true,
+  codingTimeBonusTiers: DEFAULT_CODING_TIME_BONUS_TIERS,
+  timeBonusIntervals: [],
+  timeBonusSchedule: [],
   loginPoints: 2,
   easyPoints: 10,
   mediumPoints: 20,
@@ -50,84 +42,109 @@ export const DEFAULT_SCORING_CONFIG = {
     { days: 30, bonus: 100, label: '30-day streak milestone' },
   ],
   allProblemsBonus: {
+    enabled: false,
     requiredCount: 30,
     bonus: 50,
     label: 'All 30 problems solved',
   },
 };
 
-export function timeStringToMinutes(hhmm) {
-  if (!hhmm || typeof hhmm !== 'string') return -1;
-  const [hStr, mStr] = hhmm.split(':');
-  const h = Number(hStr);
-  const m = Number(mStr);
-  if (Number.isNaN(h) || Number.isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) {
-    return -1;
-  }
-  return h * 60 + m;
-}
-
-export function validateTimeBonusIntervals(intervals) {
-  if (!Array.isArray(intervals)) {
-    return { ok: false, error: 'Intervals must be a list.' };
+export function validateCodingTimeBonusTiers(tiers) {
+  if (!Array.isArray(tiers) || tiers.length === 0) {
+    return { ok: false, error: 'Configure at least one coding active-time tier.' };
   }
 
   const parsed = [];
-  for (const item of intervals) {
-    const start = timeStringToMinutes(item.startTime);
-    const end = timeStringToMinutes(item.endTime);
-    const bonus = Number(item.bonus);
+  for (let i = 0; i < tiers.length; i += 1) {
+    const t = tiers[i] || {};
+    const minSec = Number(t.min_seconds);
+    const hasMax = t.max_seconds !== null && t.max_seconds !== '' && t.max_seconds !== undefined;
+    const maxSec = hasMax ? Number(t.max_seconds) : null;
+    const bonus = Number(t.bonus);
 
-    if (start < 0 || end < 0) {
-      return { ok: false, error: `Invalid time format in interval "${item.label || item.startTime}".` };
+    if (!Number.isInteger(minSec) || minSec < 0) {
+      return { ok: false, error: `Tier ${i + 1}: Start seconds/minutes must be >= 0.` };
     }
-    if (start > end) {
+    if (hasMax && (!Number.isInteger(maxSec) || maxSec < minSec)) {
       return {
         ok: false,
-        error: `Start time (${item.startTime}) must not be after end time (${item.endTime}).`,
+        error: `Tier ${i + 1}: Upper bound must be >= lower bound (${minSec}s).`,
       };
     }
-    if (Number.isNaN(bonus) || bonus < 0) {
-      return { ok: false, error: 'Bonus values must be non-negative numbers.' };
+    if (!Number.isInteger(bonus) || bonus < 0) {
+      return { ok: false, error: `Tier ${i + 1}: Bonus points must be a non-negative integer.` };
     }
-    parsed.push({ ...item, start, end, bonus });
+    parsed.push({
+      id: t.id || `tier-${i + 1}`,
+      min_seconds: minSec,
+      max_seconds: maxSec,
+      bonus,
+      label: String(t.label || '').trim() || `Tier ${i + 1}`,
+    });
   }
 
-  parsed.sort((a, b) => a.start - b.start);
-  for (let i = 1; i < parsed.length; i += 1) {
-    if (parsed[i].start <= parsed[i - 1].end) {
+  parsed.sort((a, b) => a.min_seconds - b.min_seconds);
+  if (parsed[0].min_seconds !== 0) {
+    return { ok: false, error: 'First active-time tier must start at 0 minutes (0s).' };
+  }
+
+  for (let i = 0; i < parsed.length - 1; i += 1) {
+    const cur = parsed[i];
+    const nxt = parsed[i + 1];
+    if (cur.max_seconds === null) {
       return {
         ok: false,
-        error: `Overlapping time intervals: ${parsed[i - 1].startTime}–${parsed[i - 1].endTime} and ${parsed[i].startTime}–${parsed[i].endTime}.`,
+        error: `Open-ended tier "${cur.label}" cannot be followed by another tier.`,
+      };
+    }
+    const expectedNext = cur.max_seconds + 1;
+    if (nxt.min_seconds < expectedNext) {
+      return {
+        ok: false,
+        error: `Overlapping tiers detected between "${cur.label}" and "${nxt.label}".`,
+      };
+    }
+    if (nxt.min_seconds > expectedNext) {
+      return {
+        ok: false,
+        error: `Gap detected between "${cur.label}" and "${nxt.label}". Next tier must start immediately after the previous tier.`,
       };
     }
   }
 
-  return { ok: true };
+  return { ok: true, tiers: parsed };
 }
 
 export function normalizeScoringConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const easyPoints = Number(src.easyPoints ?? src.easy_points ?? DEFAULT_SCORING_CONFIG.easyPoints);
-  const mediumPoints = Number(src.mediumPoints ?? src.medium_points ?? DEFAULT_SCORING_CONFIG.mediumPoints);
+  const mediumPoints = Number(
+    src.mediumPoints ?? src.medium_points ?? DEFAULT_SCORING_CONFIG.mediumPoints
+  );
   const hardPoints = Number(src.hardPoints ?? src.hard_points ?? DEFAULT_SCORING_CONFIG.hardPoints);
-  const loginPoints = Number(src.loginPoints ?? src.login_points ?? DEFAULT_SCORING_CONFIG.loginPoints);
+  const loginPoints = Number(
+    src.loginPoints ?? src.login_points ?? DEFAULT_SCORING_CONFIG.loginPoints
+  );
   const dp = src.difficultyPoints && typeof src.difficultyPoints === 'object' ? src.difficultyPoints : {};
   const milestones = Array.isArray(src.streakMilestones)
     ? src.streakMilestones
     : Array.isArray(src.streak_milestones)
     ? src.streak_milestones
     : DEFAULT_SCORING_CONFIG.streakMilestones;
-  const intervals = Array.isArray(src.timeBonusIntervals)
-    ? src.timeBonusIntervals
-    : Array.isArray(src.time_bonus_intervals)
-    ? src.time_bonus_intervals
-    : DEFAULT_TIME_BONUS_INTERVALS;
+  const codingTimeBonusEnabled =
+    src.codingTimeBonusEnabled ?? src.coding_time_bonus_enabled ?? true;
+  const codingTimeBonusTiers = Array.isArray(src.codingTimeBonusTiers)
+    ? src.codingTimeBonusTiers
+    : Array.isArray(src.coding_time_bonus_tiers)
+    ? src.coding_time_bonus_tiers
+    : DEFAULT_CODING_TIME_BONUS_TIERS;
   const completionEnabled = Boolean(
     src.completionBonusEnabled ?? src.completion_bonus_enabled ?? src.allProblemsBonus?.enabled ?? false
   );
   const completionBonusVal = Number(
-    src.completionBonus ?? src.completion_bonus ?? (completionEnabled ? src.allProblemsBonus?.bonus ?? 0 : 0)
+    src.completionBonus ??
+      src.completion_bonus ??
+      (completionEnabled ? src.allProblemsBonus?.bonus ?? 0 : 0)
   );
 
   return {
@@ -139,13 +156,15 @@ export function normalizeScoringConfig(raw) {
     loginPoints,
     completionBonus: completionBonusVal,
     completionBonusEnabled: completionEnabled,
+    codingTimeBonusEnabled: Boolean(codingTimeBonusEnabled),
+    codingTimeBonusTiers,
     difficultyPoints: {
       Easy: Number(dp.Easy ?? easyPoints),
       Medium: Number(dp.Medium ?? mediumPoints),
       Hard: Number(dp.Hard ?? hardPoints),
     },
-    timeBonusIntervals: intervals,
-    timeBonusSchedule: intervals,
+    timeBonusIntervals: [],
+    timeBonusSchedule: [],
     streakMilestones: milestones,
     allProblemsBonus: {
       enabled: completionEnabled,
@@ -176,37 +195,52 @@ export function getDifficultyPoints(difficulty, config = DEFAULT_SCORING_CONFIG)
     return Number(dp[difficulty]) || 0;
   }
   if (difficulty === 'Easy') return Number(cfg.easyPoints ?? DEFAULT_SCORING_CONFIG.easyPoints) || 0;
-  if (difficulty === 'Medium') return Number(cfg.mediumPoints ?? DEFAULT_SCORING_CONFIG.mediumPoints) || 0;
+  if (difficulty === 'Medium')
+    return Number(cfg.mediumPoints ?? DEFAULT_SCORING_CONFIG.mediumPoints) || 0;
   if (difficulty === 'Hard') return Number(cfg.hardPoints ?? DEFAULT_SCORING_CONFIG.hardPoints) || 0;
   return 0;
 }
 
 /**
- * Calculates solving-time bonus from the ORIGINAL submission timestamp (`submittedAt`)
- * across all 24 hours of the competition day using configured intervals.
+ * Calculates Coding Active-Time Bonus from accumulated active seconds in the Coding Arena.
  */
-export function calculateTimeBonus(
-  submittedAtIso,
-  targetDay,
+export function calculateCodingActiveTimeBonus(
+  activeSeconds,
   config = DEFAULT_SCORING_CONFIG
 ) {
-  if (!submittedAtIso) return 0;
-  if (typeof targetDay === 'number' && !isTimestampWithinSubmissionWindow(submittedAtIso, targetDay)) {
-    return 0;
-  }
-
   const cfg = normalizeScoringConfig(config);
-  const { hour, minute } = getISTParts(new Date(submittedAtIso));
-  const totalMinutes = hour * 60 + minute;
+  if (!cfg.codingTimeBonusEnabled) return 0;
+  const safeSec = Math.max(0, Math.floor(Number(activeSeconds) || 0));
+  const tiers = cfg.codingTimeBonusTiers || DEFAULT_CODING_TIME_BONUS_TIERS;
+  for (const tier of tiers) {
+    const minS = Number(tier.min_seconds ?? 0);
+    const maxS = tier.max_seconds === null || tier.max_seconds === undefined ? null : Number(tier.max_seconds);
+    if (maxS === null) {
+      if (safeSec >= minS) return Math.max(0, Number(tier.bonus) || 0);
+    } else if (safeSec >= minS && safeSec <= maxS) {
+      return Math.max(0, Number(tier.bonus) || 0);
+    }
+  }
+  return 0;
+}
 
-  const matched = (cfg.timeBonusIntervals || []).find((interval) => {
-    const start = timeStringToMinutes(interval.startTime);
-    const end = timeStringToMinutes(interval.endTime);
-    return start >= 0 && end >= 0 && totalMinutes >= start && totalMinutes <= end;
-  });
+export function getMatchingCodingTimeTier(activeSeconds, config = DEFAULT_SCORING_CONFIG) {
+  const cfg = normalizeScoringConfig(config);
+  const safeSec = Math.max(0, Math.floor(Number(activeSeconds) || 0));
+  const tiers = cfg.codingTimeBonusTiers || DEFAULT_CODING_TIME_BONUS_TIERS;
+  for (const tier of tiers) {
+    const minS = Number(tier.min_seconds ?? 0);
+    const maxS = tier.max_seconds === null || tier.max_seconds === undefined ? null : Number(tier.max_seconds);
+    if ((maxS === null && safeSec >= minS) || (maxS !== null && safeSec >= minS && safeSec <= maxS)) {
+      return tier;
+    }
+  }
+  return tiers[tiers.length - 1] || null;
+}
 
-  if (matched) {
-    return Math.max(0, Number(matched.bonus) || 0);
+export function calculateTimeBonus(activeSecondsOrIso, _targetDay, config = DEFAULT_SCORING_CONFIG) {
+  if (typeof activeSecondsOrIso === 'number') {
+    return calculateCodingActiveTimeBonus(activeSecondsOrIso, config);
   }
   return 0;
 }
@@ -264,8 +298,10 @@ export function calculateScoreBreakdown({
 
     if (isAcceptedValid && problem) {
       solvedCount += 1;
-      dayProblemPts = getDifficultyPoints(problem.difficulty, config);
-      dayTimeBonus = calculateTimeBonus(sub.submittedAt, day, config);
+      dayProblemPts = sub?.awardedDifficultyPoints ?? getDifficultyPoints(problem.difficulty, config);
+      dayTimeBonus =
+        sub?.awardedTimeBonus ??
+        calculateCodingActiveTimeBonus(sub?.activeSolvingSeconds ?? 0, config);
 
       problemPoints += dayProblemPts;
       timeBonusPoints += dayTimeBonus;

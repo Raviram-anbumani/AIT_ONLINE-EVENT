@@ -69,8 +69,8 @@ export default function Register() {
       setError('Please enter your official @svce.ac.in college email address.');
       return;
     }
-    if (form.leetcodeUsername.trim().length < 2 || /\s/.test(form.leetcodeUsername.trim())) {
-      setError('Enter a valid LeetCode username without spaces.');
+    if (form.leetcodeUsername.trim() && /\s/.test(form.leetcodeUsername.trim())) {
+      setError('Coding handle cannot contain spaces.');
       return;
     }
     if (form.password.length < 8) {
@@ -116,7 +116,7 @@ export default function Register() {
         <div className="mt-5">
           <h1 className="text-2xl font-extrabold text-[#252640]">Create Student Account</h1>
           <p className="mt-1 text-sm text-[#777B98]">
-            Exclusively for SVCE students. Register with your @svce.ac.in email and LeetCode handle.
+            Exclusively for SVCE students. Register with your @svce.ac.in college email.
           </p>
         </div>
 
@@ -222,7 +222,7 @@ export default function Register() {
 
           <div className="sm:col-span-2">
             <label htmlFor="reg-lc" className="mb-1.5 block text-xs font-bold text-[#252640]">
-              LeetCode Username
+              Coding Handle / Nickname <span className="font-medium text-[#777B98]">(Optional)</span>
             </label>
             <div className="relative">
               <Code2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#777B98]" />
@@ -231,7 +231,7 @@ export default function Register() {
                 type="text"
                 value={form.leetcodeUsername}
                 onChange={(e) => updateField('leetcodeUsername', e.target.value)}
-                placeholder="e.g. your_leetcode_handle"
+                placeholder="e.g. coder_handle"
                 className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2.5 pr-4 pl-10 text-sm outline-none transition focus:border-[#7357E8] focus:bg-white focus:ring-3 focus:ring-[#EEE9FF]"
               />
             </div>

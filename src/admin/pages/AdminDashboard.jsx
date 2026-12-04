@@ -1,5 +1,6 @@
 import {
   Activity,
+  AlertTriangle,
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
@@ -7,6 +8,7 @@ import {
   FileCheck2,
   Megaphone,
   PlusCircle,
+  RefreshCw,
   Sparkles,
   Users,
 } from 'lucide-react';
@@ -33,54 +35,124 @@ export default function AdminDashboard() {
     competitionCountdown,
     competitionRemaining,
     settings,
-    schedule,
     submissions,
     students,
     auditLogs,
     dashboardSummary,
+    isLoadingData,
+    hasLoadedOnce,
+    failedSlices,
+    dataError,
+    refresh,
     setBackendDevClock,
   } = useAdminData();
   const navigate = useNavigate();
 
+  const isInitialLoading = isLoadingData && !hasLoadedOnce;
+  const isSummaryUnavailable = !dashboardSummary && !isInitialLoading;
+
   const kpis = useMemo(() => {
-    const activeStudents = students.filter((s) => s.accountStatus !== 'suspended');
-    const publishedProblems =
-      dashboardSummary?.published_challenges ??
-      schedule.filter(
-        (p) => p.assigned && (p.status === 'published' || p.status === 'completed' || p.status === 'missed')
-      ).length;
-    const totalProblemsSolved = students.reduce((sum, s) => sum + s.solvedCount, 0);
-    const pendingSubmissions = submissions.filter(
-      (s) => s.status === SUBMISSION_STATUS.PENDING
-    ).length;
-    const totalAccepted = submissions.filter(
-      (s) => s.status === SUBMISSION_STATUS.ACCEPTED
-    ).length;
+    if (isInitialLoading || !dashboardSummary) {
+      const placeholderValue = isInitialLoading ? '...' : '—';
+      const placeholderDesc = isInitialLoading
+        ? 'Synchronizing database metrics...'
+        : 'Synchronization failed — retry required';
+      const placeholderTrend = isInitialLoading ? 'Loading' : 'Unavailable';
+
+      return [
+        {
+          label: 'Total Registered Students',
+          value: placeholderValue,
+          desc: placeholderDesc,
+          trend: placeholderTrend,
+          icon: Users,
+          bg: 'bg-[#EEE9FF]/75 border-[#DCD3FF]',
+          iconColor: 'text-[#7357E8]',
+        },
+        {
+          label: 'Active Participants',
+          value: placeholderValue,
+          desc: placeholderDesc,
+          trend: placeholderTrend,
+          icon: Activity,
+          bg: 'bg-[#E8F4FE]/80 border-[#C5E3FC]',
+          iconColor: 'text-[#2F84D6]',
+        },
+        {
+          label: 'Problems Published',
+          value: placeholderValue,
+          desc: placeholderDesc,
+          trend: placeholderTrend,
+          icon: CalendarDays,
+          bg: 'bg-[#FFF5D9]/80 border-[#FDE29B]',
+          iconColor: 'text-[#A26E00]',
+        },
+        {
+          label: 'Problems Solved',
+          value: placeholderValue,
+          desc: placeholderDesc,
+          trend: placeholderTrend,
+          icon: CheckCircle2,
+          bg: 'bg-[#E5F8F0]/80 border-[#B9EBD7]',
+          iconColor: 'text-[#1E8E68]',
+        },
+        {
+          label: 'Pending Submissions',
+          value: placeholderValue,
+          desc: placeholderDesc,
+          trend: placeholderTrend,
+          icon: Clock,
+          bg: 'bg-[#FFF5D9]/85 border-[#FDE29B]',
+          iconColor: 'text-[#D97706]',
+        },
+        {
+          label: 'Accepted Submissions',
+          value: placeholderValue,
+          desc: placeholderDesc,
+          trend: placeholderTrend,
+          icon: FileCheck2,
+          bg: 'bg-[#E5F8F0]/85 border-[#B9EBD7]',
+          iconColor: 'text-[#1E8E68]',
+        },
+      ];
+    }
+
+    const totalStudents = dashboardSummary.total_registered_students;
+    const activeStudentsCount = dashboardSummary.active_students;
+    const activeParticipantsCount = dashboardSummary.active_participants_count;
+    const publishedProblems = dashboardSummary.published_challenges;
+    const assignedChallenges = dashboardSummary.assigned_challenges;
+    const summaryTotalDays = dashboardSummary.total_days || totalDays;
+    const missingSlots = dashboardSummary.missing_challenge_slots;
+    const poolCount = dashboardSummary.pool_challenges_count;
+    const totalProblemsSolved = dashboardSummary.total_problems_solved;
+    const pendingSubmissions = dashboardSummary.pending_submissions;
+    const totalAccepted = dashboardSummary.accepted_submissions;
 
     return [
       {
         label: 'Total Registered Students',
-        value: students.length,
+        value: totalStudents,
         desc: 'Verified SVCE participants',
-        trend: `${activeStudents.length} active`,
+        trend: `${activeStudentsCount} active`,
         icon: Users,
         bg: 'bg-[#EEE9FF]/75 border-[#DCD3FF]',
         iconColor: 'text-[#7357E8]',
       },
       {
         label: 'Active Participants',
-        value: activeStudents.filter((s) => s.solvedCount > 0).length,
+        value: activeParticipantsCount,
         desc: 'Students with accepted solves',
-        trend: `${Math.round((activeStudents.filter((s) => s.solvedCount > 0).length / Math.max(1, students.length)) * 100)}% active`,
+        trend: `${Math.round((activeParticipantsCount / Math.max(1, totalStudents)) * 100)}% active`,
         icon: Activity,
         bg: 'bg-[#E8F4FE]/80 border-[#C5E3FC]',
         iconColor: 'text-[#2F84D6]',
       },
       {
         label: 'Problems Published',
-        value: `${publishedProblems}/${totalDays}`,
-        desc: `Day ${Math.min(currentCompDay, totalDays)} unlocked`,
-        trend: 'On schedule',
+        value: `${publishedProblems}/${summaryTotalDays}`,
+        desc: `Assigned: ${assignedChallenges}/${summaryTotalDays} • Missing slots: ${missingSlots} • Pool queue: ${poolCount}`,
+        trend: missingSlots > 0 ? `${missingSlots} unassigned` : 'All slots filled',
         icon: CalendarDays,
         bg: 'bg-[#FFF5D9]/80 border-[#FDE29B]',
         iconColor: 'text-[#A26E00]',
@@ -113,9 +185,7 @@ export default function AdminDashboard() {
         iconColor: 'text-[#1E8E68]',
       },
     ];
-  }, [students, schedule, submissions, currentCompDay, totalDays, dashboardSummary]);
-
-  const todaySlot = schedule.find((d) => d.day === Math.min(Math.max(currentCompDay, 1), totalDays));
+  }, [dashboardSummary, isInitialLoading, totalDays]);
 
   const participationMetrics = useMemo(() => {
     const todaySubs = submissions.filter((s) => s.day === currentCompDay);
@@ -123,30 +193,33 @@ export default function AdminDashboard() {
     const pendingToday = todaySubs.filter((s) => s.status === SUBMISSION_STATUS.PENDING).length;
     const submittedToday = todaySubs.length;
     const dailyActive = students.filter((s) => s.currentStreak > 0).length;
+    const totalStudents = dashboardSummary?.total_registered_students ?? students.length;
     const missedToday =
-      windowState === 'closed' ? Math.max(0, students.length - solvedToday - pendingToday) : 0;
+      windowState === 'closed' ? Math.max(0, totalStudents - solvedToday - pendingToday) : 0;
 
     return { dailyActive, submittedToday, solvedToday, pendingToday, missedToday };
-  }, [submissions, students, currentCompDay, windowState]);
+  }, [submissions, students, currentCompDay, windowState, dashboardSummary]);
 
   const dailySeries = useMemo(() => {
-    const endDay = Math.min(Math.max(currentCompDay, 7), 30);
-    const startDay = Math.max(1, endDay - 6);
-    const rows = [];
-    for (let d = startDay; d <= endDay; d += 1) {
-      const daySubs = submissions.filter((s) => s.day === d);
-      // Combine live submission queue with realistic cohort baseline for prior days
-      const baseAcc = d < currentCompDay ? 42 + ((d * 5) % 24) : 0;
-      const baseRej = d < currentCompDay ? 2 + (d % 4) : 0;
-      rows.push({
-        day: d,
-        accepted: baseAcc + daySubs.filter((s) => s.status === SUBMISSION_STATUS.ACCEPTED).length,
-        pending: daySubs.filter((s) => s.status === SUBMISSION_STATUS.PENDING).length,
-        rejected: baseRej + daySubs.filter((s) => s.status === SUBMISSION_STATUS.REJECTED).length,
-      });
+    if (!dashboardSummary?.daily_submission_series?.length) {
+      return [];
     }
-    return rows;
-  }, [submissions, currentCompDay]);
+    return dashboardSummary.daily_submission_series.map((item) => ({
+      day: item.day,
+      accepted: item.accepted,
+      pending: item.pending,
+      rejected: item.rejected,
+    }));
+  }, [dashboardSummary]);
+
+  const todayProblemText = useMemo(() => {
+    if (isInitialLoading) return 'Loading...';
+    if (!dashboardSummary) return 'Unavailable (Sync Error)';
+    if (dashboardSummary.today_challenge_assigned) {
+      return `${dashboardSummary.today_challenge_title} (${dashboardSummary.today_challenge_status})`;
+    }
+    return 'Unassigned';
+  }, [dashboardSummary, isInitialLoading]);
 
   return (
     <div className="space-y-6">
@@ -156,7 +229,7 @@ export default function AdminDashboard() {
             <Clock className="h-4 w-4 shrink-0" />
             <span className="font-bold">
               Dev Clock Simulation Active: {formatISTTimeString(now.toISOString())} (Day{' '}
-              {currentCompDay} of 30)
+              {currentCompDay} of {totalDays})
             </span>
           </div>
           <button
@@ -165,6 +238,32 @@ export default function AdminDashboard() {
             className="rounded-xl bg-white px-3 py-1.5 font-extrabold text-[#A26E00] shadow-2xs transition hover:bg-[#FFFDF5]"
           >
             Reset to Real Server Clock
+          </button>
+        </div>
+      )}
+
+      {isSummaryUnavailable && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FFC7C4] bg-[#FFEBE9]/85 px-5 py-3.5 text-xs text-[#C8433E]">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <div>
+              <p className="font-extrabold">Dashboard metrics are temporarily unavailable</p>
+              <p className="text-[#7A2A27]">
+                {dataError ||
+                  (failedSlices?.includes?.('dashboard')
+                    ? 'The backend dashboard summary endpoint returned an error.'
+                    : 'Waiting for authoritative summary data from the backend.')}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isLoadingData}
+            onClick={() => refresh()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#FFC7C4] bg-white px-3.5 py-1.5 font-bold text-[#C8433E] hover:bg-[#FFEBE9] disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoadingData ? 'animate-spin' : ''}`} />
+            Retry Sync
           </button>
         </div>
       )}
@@ -229,10 +328,16 @@ export default function AdminDashboard() {
             </div>
             <div className="rounded-2xl bg-[#F6F7FC] p-3.5">
               <p className="font-bold text-[#777B98]">Today&apos;s Problem Status</p>
-              <p className="mt-1 text-base font-extrabold text-[#1E8E68] truncate">
-                {todaySlot?.assigned
-                  ? `${todaySlot.title} (${todaySlot.status})`
-                  : 'Unassigned'}
+              <p
+                className={`mt-1 truncate text-base font-extrabold ${
+                  !dashboardSummary
+                    ? 'text-[#C8433E]'
+                    : dashboardSummary.today_challenge_assigned
+                    ? 'text-[#1E8E68]'
+                    : 'text-[#A26E00]'
+                }`}
+              >
+                {todayProblemText}
               </p>
             </div>
             <div className="rounded-2xl bg-[#F6F7FC] p-3.5">
@@ -318,9 +423,63 @@ export default function AdminDashboard() {
           <p className="mt-0.5 mb-4 text-xs text-[#777B98]">
             Daily accepted, pending, and rejected counts across the recent 7 competition days
           </p>
-          <SubmissionActivityChart dailySeries={dailySeries} />
+          {dailySeries.length > 0 ? (
+            <SubmissionActivityChart dailySeries={dailySeries} />
+          ) : (
+            <div className="flex h-48 items-center justify-center rounded-2xl border border-dashed border-[#E9E9F2] bg-[#F6F7FC] text-xs font-semibold text-[#777B98]">
+              {isInitialLoading
+                ? 'Loading daily submission activity...'
+                : isSummaryUnavailable
+                ? 'Submission chart unavailable until dashboard sync succeeds.'
+                : 'No competition submission series available yet.'}
+            </div>
+          )}
         </section>
       </div>
+
+      {/* Recent Excel Bulk Imports */}
+      {Array.isArray(dashboardSummary?.recent_imports) && dashboardSummary.recent_imports.length > 0 && (
+        <section className="card-surface rounded-3xl p-6">
+          <div className="flex items-center justify-between gap-2 border-b border-[#E9E9F2] pb-4">
+            <div>
+              <h2 className="text-base font-extrabold text-[#252640]">
+                Recent Excel Bulk Imports
+              </h2>
+              <p className="text-xs text-[#777B98]">
+                First-N valid assignment batches &amp; remaining problem slots
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/admin/problems')}
+              className="text-xs font-bold text-[#7357E8] hover:underline"
+            >
+              Manage Schedule &amp; Pool →
+            </button>
+          </div>
+          <div className="mt-4 divide-y divide-[#E9E9F2] text-xs">
+            {dashboardSummary.recent_imports.slice(0, 4).map((imp) => (
+              <div key={imp.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div>
+                  <p className="font-bold text-[#252640]">{imp.filename}</p>
+                  <p className="text-[11px] text-[#777B98]">Imported by {imp.admin_name}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 font-bold">
+                  <span className="rounded-lg bg-[#E5F8F0] px-2.5 py-1 text-[#1E8E68]">
+                    {imp.assigned_count} assigned
+                  </span>
+                  <span className="rounded-lg bg-[#EAF4FE] px-2.5 py-1 text-[#1D5FA8]">
+                    {imp.pooled_count} pooled
+                  </span>
+                  <span className="rounded-lg bg-[#FFF5D9] px-2.5 py-1 text-[#A26E00]">
+                    {imp.missing_slots_remaining} missing
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Recent Admin Activity */}
       <section className="card-surface rounded-3xl p-6">

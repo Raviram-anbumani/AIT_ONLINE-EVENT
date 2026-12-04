@@ -5,6 +5,13 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.arena_config import (
+    CODING_ASSESSMENT_RULES,
+    MAX_EXITS_PER_CHALLENGE,
+    RULES_VERSION,
+    build_default_starter_code_map,
+    normalize_enabled_languages,
+)
 from app.core.config import get_settings
 from app.core.dev_clock import get_dev_clock_status
 from app.core.time_ist import (
@@ -15,6 +22,7 @@ from app.core.time_ist import (
 )
 from app.models.announcement import Announcement
 from app.models.challenge import Challenge
+from app.models.coding_session import CodingSession
 from app.models.competition import CompetitionSettings
 from app.models.daily_login import DailyLogin
 from app.models.scoring_config import ScoringConfig
@@ -48,11 +56,11 @@ from app.services.streak_service import (
 )
 
 COMPETITION_RULES_SUMMARY = [
-    "One scheduled LeetCode problem per competition day for 30 days.",
-    "Daily submission window runs from 12:00:00 AM to 11:59:59 PM IST (closing at next day 12:00:00 AM IST).",
-    "Only today's active scheduled challenge can be submitted.",
-    "Submissions are manually reviewed and verified by club organizers.",
-    "One accepted submission per competition day earns solving credit; rejected attempts remain in history and may be retried while the daily window is open.",
+    "Students must complete daily coding challenges inside the official Decade Dash coding arena.",
+    "Students must read and accept the assessment instructions and stay in fullscreen throughout each session.",
+    "Daily assessment window runs from 12:00:00 AM to 11:59:59 PM IST (closing at next day 12:00:00 AM IST).",
+    "Code submissions are preserved per version and manually evaluated by event administrators.",
+    "An attempt is consumed only on explicit coding-arena exit without an Accepted verdict (maximum 5 unsuccessful exits per daily challenge).",
 ]
 
 
@@ -66,20 +74,34 @@ def load_competition_settings_or_404(db: Session) -> CompetitionSettings:
     return settings_row
 
 
-def _challenge_to_public(challenge: Challenge) -> StudentChallengePublic:
+def _challenge_to_public(
+    challenge: Challenge,
+    comp_settings: CompetitionSettings | None = None,
+) -> StudentChallengePublic:
+    enabled_langs = (
+        normalize_enabled_languages(challenge.supported_languages_json)
+        if challenge.supported_languages_json
+        else normalize_enabled_languages(
+            comp_settings.supported_languages_json if comp_settings else None
+        )
+    )
+    starter_map = build_default_starter_code_map(challenge.starter_code_json)
     return StudentChallengePublic(
         id=challenge.id,
-        day_number=challenge.day_number,
-        challenge_date=challenge.challenge_date,
+        day_number=int(challenge.day_number or 0),
+        challenge_date=challenge.challenge_date,  # type: ignore[arg-type]
         title=challenge.title,
-        leetcode_number=challenge.leetcode_number,
-        slug=challenge.slug,
-        leetcode_url=challenge.leetcode_url,
         difficulty=challenge.difficulty,
         topic=challenge.topic,
         estimated_time=challenge.estimated_time,
         description=challenge.summary,
         hint=challenge.hint,
+        input_format=challenge.input_format or "",
+        output_format=challenge.output_format or "",
+        examples=list(challenge.examples_json or []),
+        constraints_text=challenge.constraints_text or "",
+        supported_languages=enabled_langs,
+        starter_code={k: starter_map[k] for k in enabled_langs if k in starter_map},
     )
 
 
@@ -90,11 +112,22 @@ def _submission_to_brief(
 ) -> StudentChallengeSubmissionBrief:
     submitted_utc = ensure_utc(submission.submitted_at)
     reviewed_utc = ensure_utc(submission.reviewed_at) if submission.reviewed_at else None
+    verdict = (
+        "ACCEPTED"
+        if submission.status == "accepted"
+        else "REJECTED"
+        if submission.status == "rejected"
+        else "PENDING_REVIEW"
+    )
     return StudentChallengeSubmissionBrief(
         id=submission.id,
         status=submission.status,  # type: ignore[arg-type]
+        verification_status=verdict,  # type: ignore[arg-type]
+        submission_mode=submission.submission_mode or "coding_arena",  # type: ignore[arg-type]
+        programming_language=submission.programming_language,
         attempt_number=submission.attempt_number,
-        submission_url=submission.submission_url,
+        active_solving_seconds=int(submission.active_solving_seconds or 0),
+        exit_count_at_submit=int(submission.exit_count_at_submit or 0),
         submitted_at=submitted_utc,
         submitted_at_ist=to_competition_tz(submitted_utc, tz_name),
         reviewed_at=reviewed_utc,
@@ -130,7 +163,8 @@ def _group_canonical_submissions_by_day(
         if pending:
             canonical[day] = max(pending, key=lambda s: s.attempt_number)
             continue
-        canonical[day] = max(items, key=lambda s: s.attempt_number)
+        non_superseded = [s for s in items if s.status != "superseded"]
+        canonical[day] = max(non_superseded or items, key=lambda s: s.attempt_number)
     return canonical, counts
 
 
@@ -238,7 +272,12 @@ def get_student_competition_info(
         is_submission_window_open=ctx.is_submission_window_open,
         server_time_ist=ctx.now_local,
         is_time_simulated=bool(clock_info["active"]),
-        competition_rules=list(COMPETITION_RULES_SUMMARY),
+        supported_languages=normalize_enabled_languages(
+            comp_settings.supported_languages_json
+        ),
+        rules_version=RULES_VERSION,
+        max_arena_exits=MAX_EXITS_PER_CHALLENGE,
+        competition_rules=list(CODING_ASSESSMENT_RULES),
     )
 
 
@@ -261,8 +300,9 @@ def get_student_dashboard_summary(
     )
     accepted_days = {s.competition_day for s in student_subs if s.status == "accepted"}
     accepted_count = len(accepted_days)
-    pending_count = sum(1 for s in student_subs if s.status == "pending")
-    rejected_count = sum(1 for s in student_subs if s.status == "rejected")
+    latest_subs = [s for s in student_subs if getattr(s, "is_latest", True) and s.status != "superseded"]
+    pending_count = sum(1 for s in latest_subs if s.status == "pending")
+    rejected_count = sum(1 for s in latest_subs if s.status == "rejected")
 
     breakdown = get_student_point_breakdown(db, student_id=student.id)
     streak_metrics = compute_accepted_streak_metrics(
@@ -318,6 +358,11 @@ def get_student_dashboard_summary(
     has_submitted_today = False
     today_daily_login_recorded = False
     today_daily_login_points: int | None = None
+    today_exits_used = 0
+    today_exits_remaining = MAX_EXITS_PER_CHALLENGE
+    today_arena_status = "NOT_STARTED"
+    today_active_coding_seconds = 0
+    today_projected_time_bonus = 0
 
     if ctx.status == "active" and 1 <= ctx.current_day <= ctx.total_days:
         today_challenge = db.scalar(
@@ -349,6 +394,29 @@ def get_student_dashboard_summary(
             today_submission_status, today_submission_eligible, _ = (
                 _evaluate_today_submission_policy(ctx=ctx, canonical_sub=canonical_today)
             )
+            from app.services.arena_service import compute_student_challenge_arena_metrics
+            from app.services.scoring_service import calculate_coding_active_time_bonus
+
+            (
+                today_exits_used,
+                today_exits_remaining,
+                today_arena_status,
+                today_active_coding_seconds,
+            ) = compute_student_challenge_arena_metrics(
+                db,
+                student_id=student.id,
+                challenge_id=today_challenge.id,
+                competition_day=today_challenge.day_number,
+                ctx=ctx,
+            )
+            if active_scoring_cfg is not None:
+                today_projected_time_bonus = calculate_coding_active_time_bonus(
+                    today_active_coding_seconds,
+                    scoring_config=active_scoring_cfg,
+                    within_window=ctx.is_submission_window_open,
+                )
+            if today_exits_used >= MAX_EXITS_PER_CHALLENGE:
+                today_submission_eligible = False
 
     return StudentDashboardData(
         student=student,  # type: ignore[arg-type]
@@ -384,6 +452,11 @@ def get_student_dashboard_summary(
         has_submitted_today=has_submitted_today,
         today_daily_login_recorded=today_daily_login_recorded,
         today_daily_login_points=today_daily_login_points,
+        today_exits_used=today_exits_used,
+        today_exits_remaining=today_exits_remaining,
+        today_arena_status=today_arena_status,
+        today_active_coding_seconds=today_active_coding_seconds,
+        today_projected_time_bonus=today_projected_time_bonus,
     )
 
 
@@ -442,11 +515,16 @@ def get_student_calendar(
 
         challenge = visible_challenges_by_day.get(day_number)
         canonical_sub = canonical_subs_by_day.get(day_number)
-        day_state, sub_status, solving_credit = _resolve_visible_day_state(
-            day_number=day_number,
-            canonical_sub=canonical_sub,
-            ctx=ctx,
-        )
+        if challenge is None and canonical_sub is None:
+            day_state = "Missing"
+            sub_status = None
+            solving_credit = False
+        else:
+            day_state, sub_status, solving_credit = _resolve_visible_day_state(
+                day_number=day_number,
+                canonical_sub=canonical_sub,
+                ctx=ctx,
+            )
         days.append(
             CalendarDayEntry(
                 day_number=day_number,
@@ -460,7 +538,6 @@ def get_student_calendar(
                         id=challenge.id,
                         title=challenge.title,
                         difficulty=challenge.difficulty,
-                        leetcode_number=challenge.leetcode_number,
                         topic=challenge.topic,
                     )
                     if challenge is not None
@@ -570,13 +647,35 @@ def get_student_today_challenge(
         ctx=ctx,
         canonical_sub=canonical_today,
     )
+    from app.services.arena_service import compute_student_challenge_arena_metrics
+    from app.services.points_service import load_active_scoring_config
+    from app.services.scoring_service import calculate_coding_active_time_bonus
+
+    exits_used, exits_remaining, arena_status, accumulated_active = (
+        compute_student_challenge_arena_metrics(
+            db,
+            student_id=student.id,
+            challenge_id=challenge.id,
+            competition_day=challenge.day_number,
+            ctx=ctx,
+        )
+    )
+    active_scoring_cfg = load_active_scoring_config(db)
+    projected_time_bonus = calculate_coding_active_time_bonus(
+        accumulated_active,
+        scoring_config=active_scoring_cfg,
+        within_window=ctx.is_submission_window_open,
+    )
+    if exits_used >= MAX_EXITS_PER_CHALLENGE:
+        can_submit = False
+        sub_msg = "All 5 unsuccessful coding-arena exits have been used for this challenge."
 
     return TodayChallengeData(
         available=True,
         reason_code="open",
         competition_status=ctx.status,  # type: ignore[arg-type]
         current_day=ctx.current_day,
-        challenge=_challenge_to_public(challenge),
+        challenge=_challenge_to_public(challenge, comp_settings),
         window=window_info,
         submission_status=sub_status,  # type: ignore[arg-type]
         latest_submission=(
@@ -584,7 +683,16 @@ def get_student_today_challenge(
             if canonical_today is not None
             else None
         ),
-        attempts_count=counts.get(challenge.day_number, 0),
+        attempts_count=exits_used,
+        submitted_versions_count=counts.get(challenge.day_number, 0),
+        exits_used=exits_used,
+        exits_remaining=exits_remaining,
+        max_exits=MAX_EXITS_PER_CHALLENGE,
+        arena_status=arena_status,
+        accumulated_active_seconds=accumulated_active,
+        projected_time_bonus=projected_time_bonus,
+        coding_time_bonus_enabled=bool(active_scoring_cfg.coding_time_bonus_enabled),
+        coding_time_bonus_tiers=list(active_scoring_cfg.coding_time_bonus_tiers_json or []),
         can_submit=can_submit,
         submission_message=sub_msg,
     )
@@ -649,7 +757,7 @@ def list_student_visible_challenges(
             continue
         enriched.append(
             StudentChallengeListItem(
-                challenge=_challenge_to_public(ch),
+                challenge=_challenge_to_public(ch, comp_settings),
                 day_state=resolved_state,  # type: ignore[arg-type]
                 submission_status=sub_status,  # type: ignore[arg-type]
                 solving_credit_earned=credit,
@@ -731,7 +839,7 @@ def get_student_visible_challenge_detail(
         )
 
     return StudentChallengeDetailData(
-        challenge=_challenge_to_public(challenge),
+        challenge=_challenge_to_public(challenge, comp_settings),
         day_state=resolved_state,  # type: ignore[arg-type]
         submission_status=sub_status,  # type: ignore[arg-type]
         solving_credit_earned=credit,
@@ -768,6 +876,8 @@ def list_admin_challenges(
         filters.append(Challenge.difficulty == difficulty)
     if schedule_status is not None:
         filters.append(Challenge.schedule_status == schedule_status)
+    else:
+        filters.append(Challenge.schedule_status.in_(("scheduled", "draft")))
 
     for condition in filters:
         stmt = stmt.where(condition)
@@ -779,7 +889,9 @@ def list_admin_challenges(
 
     rows = list(
         db.scalars(
-            stmt.order_by(Challenge.day_number.asc()).offset(offset).limit(page_size)
+            stmt.order_by(Challenge.day_number.asc(), Challenge.pool_order.asc())
+            .offset(offset)
+            .limit(page_size)
         ).all()
     )
 
@@ -788,6 +900,9 @@ def list_admin_challenges(
             id=ch.id,
             day_number=ch.day_number,
             challenge_date=ch.challenge_date,
+            pool_order=ch.pool_order,
+            import_batch_id=ch.import_batch_id,
+            archived_at=ensure_utc(ch.archived_at) if ch.archived_at else None,
             title=ch.title,
             leetcode_number=ch.leetcode_number,
             slug=ch.slug,
@@ -799,6 +914,12 @@ def list_admin_challenges(
             hint=ch.hint,
             schedule_status=ch.schedule_status,
             internal_notes=ch.internal_notes,
+            input_format=ch.input_format or "",
+            output_format=ch.output_format or "",
+            examples=list(ch.examples_json or []),
+            constraints_text=ch.constraints_text or "",
+            supported_languages=normalize_enabled_languages(ch.supported_languages_json),
+            starter_code=dict(ch.starter_code_json or {}),
             created_at=ensure_utc(ch.created_at),
             updated_at=ensure_utc(ch.updated_at),
             created_by_admin_id=ch.created_by_admin_id,

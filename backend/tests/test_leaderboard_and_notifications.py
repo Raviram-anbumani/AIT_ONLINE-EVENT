@@ -174,9 +174,9 @@ def test_leaderboard_tie_breaking_filtering_and_dashboard_rank(
         assert data["total"] == 2
         assert [item["name"] for item in data["items"]] == ["Alpha", "Beta"]
         assert data["items"][0]["rank"] == 1
-        assert data["items"][0]["total_points"] == 35
+        assert data["items"][0]["total_points"] == 20
         assert data["items"][1]["rank"] == 2
-        assert data["items"][1]["total_points"] == 34
+        assert data["items"][1]["total_points"] == 20
         assert data["current_user_entry"]["student_id"] == "stu-lb-2"
         assert data["current_user_entry"]["rank"] == 2
 
@@ -394,7 +394,7 @@ def test_notifications_activities_point_transactions_and_profile_update(
             "/api/v1/student/point-transactions",
             headers={"Authorization": f"Bearer {s1_token}"},
         ).json()["data"]
-        assert txs["total"] == 3  # daily_login + difficulty + time_bonus
+        assert txs["total"] == 2  # daily_login + difficulty (legacy submission has 0 arena active-time bonus)
 
         # Mark achievements seen
         seen_res = client.post(
