@@ -424,8 +424,16 @@ function ChallengeProviderInner({ user, children }) {
     return windowState;
   }, [competitionInfo, windowState]);
 
-  const effectiveTotalDays =
-    competitionInfo?.total_days ?? dashboard?.total_days ?? calendarData?.total_days ?? 30;
+  const backendTotalDays =
+    competitionInfo?.total_days ?? dashboard?.total_days ?? calendarData?.total_days ?? null;
+  const effectiveTotalDays = backendTotalDays ?? 30;
+
+  useEffect(() => {
+    const n = Number(backendTotalDays);
+    if (!Number.isFinite(n) || n < 1) return;
+    const brand = competitionInfo?.competition_name || 'Decade Dash';
+    document.title = `${brand} — ${n} ${n === 1 ? 'Day' : 'Days'}. ${n} ${n === 1 ? 'Problem' : 'Problems'}.`;
+  }, [backendTotalDays, competitionInfo?.competition_name]);
 
   const problems = useMemo(
     () =>

@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, Flame, Minus, Search } from 'lucide-react';
+import { useChallenges } from '../../context/ChallengeContext';
 import { StudentAvatar } from '../common/StudentAvatar';
 
 export function LeaderboardTable({
@@ -11,6 +12,8 @@ export function LeaderboardTable({
   totalPages,
   onPageChange,
 }) {
+  const { totalDays } = useChallenges();
+  const seasonTotal = Math.max(1, Number(totalDays) || 1);
   const renderMovement = (movement) => {
     if (movement > 0) {
       return (
@@ -156,7 +159,7 @@ export function LeaderboardTable({
                   {row.regNo}
                 </td>
                 <td className="px-5 py-3.5 text-xs font-bold text-[#1E8E68] tabular-nums">
-                  {row.solvedCount} / 30
+                  {row.solvedCount} / {seasonTotal}
                 </td>
                 <td className="px-5 py-3.5 text-xs font-bold text-[#2F84D6] tabular-nums">
                   +{row.timeBonusPoints ?? 0}

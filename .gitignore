@@ -10,24 +10,42 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.vite/
 *.local
 
-# Backend & Python environment
+# Environment files
 .env
+.env.local
 .env.*
 !.env.example
+!.env.production.example
+
+# Backend & Python environment
 .venv/
 backend/.venv/
+venv/
+env/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# SQLite databases & backups (never overwrite production data via git)
+backend/decanddash_dev.db
+backend/decanddash_dev.db.bak
+backend/backups/
+*.db-journal
+*.db-wal
+*.db-shm
+*copy*.db
+*test*.db
 backend/test_*.db
 
-# Editor directories and files
+# Editor directories and OS files
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj

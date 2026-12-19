@@ -248,7 +248,7 @@ export default function Register() {
                 type={showPassword ? 'text' : 'password'}
                 value={form.password}
                 onChange={(e) => updateField('password', e.target.value)}
-                placeholder="Min 6 characters"
+                placeholder="Min 8 characters"
                 className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] py-2.5 pr-11 pl-10 text-sm outline-none transition focus:border-[#7357E8] focus:bg-white focus:ring-3 focus:ring-[#EEE9FF]"
               />
               <button

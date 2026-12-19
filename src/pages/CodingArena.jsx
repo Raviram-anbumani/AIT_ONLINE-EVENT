@@ -22,6 +22,11 @@ import { Link, useBlocker, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { InstructionsModal } from '../components/arena/InstructionsModal';
 import { ensureLocalMonacoConfigured } from '../components/arena/monacoSetup';
+import {
+  applySyntaxDiagnostics,
+  clearSyntaxMarkers,
+  isTreeSitterLanguage,
+} from '../components/arena/syntaxDiagnostics';
 import { MarkdownContent } from '../components/common/MarkdownContent';
 import { ArenaStatusBadge, DifficultyBadge } from '../components/common/StatusBadge';
 import { useAuth } from '../context/AuthContext';
@@ -248,8 +253,12 @@ export default function CodingArena() {
   const submitIdempotencyKeyRef = useRef(null);
   const editorContainerRef = useRef(null);
   const editorRef = useRef(null);
+  const monacoRef = useRef(null);
+  const syntaxTimerRef = useRef(null);
+  const syntaxRunIdRef = useRef(0);
   const lastClipboardToastRef = useRef(0);
   const monacoDisposablesRef = useRef([]);
+  const [editorMounted, setEditorMounted] = useState(false);
 
   const notifyClipboardBlocked = useCallback((actionLabel = 'Copy, cut, paste, and drag-and-drop') => {
     const nowTs = Date.now();
@@ -338,6 +347,18 @@ export default function CodingArena() {
   const handleEditorMount = useCallback(
     (editor, monaco) => {
       editorRef.current = editor;
+      monacoRef.current = monaco;
+      setEditorMounted(true);
+
+      // Keep Monaco's built-in syntax diagnostics active for JavaScript (without noisy semantic checks).
+      try {
+        monaco.languages?.typescript?.javascriptDefaults?.setDiagnosticsOptions?.({
+          noSemanticValidation: true,
+          noSyntaxValidation: false,
+        });
+      } catch {
+        // Ignore if TS worker defaults are unavailable
+      }
       for (const d of monacoDisposablesRef.current) {
         try {
           d?.dispose?.();
@@ -413,6 +434,55 @@ export default function CodingArena() {
     },
     [notifyClipboardBlocked]
   );
+
+  // Debounced client-side syntax diagnostics (Tree-sitter WASM for C/C++/Java/Python 3; Monaco built-in for JS).
+  const currentEditorCode = draftsByLang[selectedLang] ?? '';
+  useEffect(() => {
+    if (!editorMounted) return undefined;
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    const model = editor?.getModel?.();
+    if (!monaco || !model || model.isDisposed?.()) return undefined;
+
+    if (syntaxTimerRef.current) {
+      clearTimeout(syntaxTimerRef.current);
+      syntaxTimerRef.current = null;
+    }
+
+    const runId = ++syntaxRunIdRef.current;
+
+    if (!isTreeSitterLanguage(selectedLang)) {
+      clearSyntaxMarkers(monaco, model);
+      return undefined;
+    }
+
+    // Clear stale markers immediately on language switch while parsing new grammar.
+    syntaxTimerRef.current = setTimeout(() => {
+      syntaxTimerRef.current = null;
+      applySyntaxDiagnostics({
+        monaco,
+        model,
+        languageId: selectedLang,
+        code: currentEditorCode,
+        isStale: () => runId !== syntaxRunIdRef.current,
+      });
+    }, 300);
+
+    return () => {
+      if (syntaxTimerRef.current) {
+        clearTimeout(syntaxTimerRef.current);
+        syntaxTimerRef.current = null;
+      }
+      syntaxRunIdRef.current += 1;
+    };
+  }, [editorMounted, selectedLang, currentEditorCode]);
+
+  // Clear old syntax markers immediately when switching languages before the 300ms debounce fires.
+  useEffect(() => {
+    if (!editorMounted) return;
+    const model = editorRef.current?.getModel?.();
+    clearSyntaxMarkers(monacoRef.current, model);
+  }, [editorMounted, selectedLang]);
 
   useEffect(() => {
     sessionRef.current = activeSession;

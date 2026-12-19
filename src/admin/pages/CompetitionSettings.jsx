@@ -68,6 +68,29 @@ const CLEANUP_OPTIONS = {
       'All achievement badge definitions, Alembic migrations & historical Audit Logs',
     ],
   },
+  reset_all_event_data: {
+    key: 'reset_all_event_data',
+    title: 'Reset All Event Data',
+    subtitle: 'For fresh testing runs',
+    buttonLabel: 'Reset All Event Data',
+    phrase: 'RESET FOR TESTING',
+    description:
+      'Deletes all students, coding sessions, submissions, problem statements, announcements, messages, and audit logs for a fresh test run. Administrator credentials, event dates, settings, and scoring rules will be preserved.',
+    deletedScope: [
+      'All student accounts & student authentication sessions',
+      'All uploaded problem statements / LeetCode challenges, URLs & schedules',
+      'All student submissions, coding sessions, drafts & exit-attempt logs',
+      'All point transactions, manual adjustments, daily logins, streaks & leaderboard snapshots',
+      'All unlocked achievements, notifications, activity feed history, messages & announcements',
+      'All historical Audit Logs',
+    ],
+    preservedScope: [
+      'Administrator account, credentials & active admin session',
+      'Event settings, competition dates & all rule toggles',
+      'Scoring rules, configurations & version history',
+      'Achievement badge definitions & Alembic migrations',
+    ],
+  },
 };
 
 export default function CompetitionSettings() {
@@ -558,8 +581,8 @@ export default function CompetitionSettings() {
             <div>
               <h2 className="text-base font-extrabold text-[#252640]">Truncate Details</h2>
               <p className="mt-0.5 text-xs text-[#525573]">
-                Clear selected competition data from the database. Event configuration, administrator
-                credentials and problem records will remain untouched.
+                Clear selected competition data from the database. Administrator credentials, event
+                settings and scoring rules always remain protected.
               </p>
             </div>
           </div>
@@ -573,10 +596,8 @@ export default function CompetitionSettings() {
           <div className="mt-5 rounded-2xl border border-[#B9EBD7] bg-[#E5F8F0]/75 p-4 text-xs text-[#1E8E68]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-extrabold">
-                Last Cleanup Verified ({lastCleanupResult.operation === 'submissions_and_communications'
-                  ? 'Clear Submissions & Communications'
-                  : 'Clear All Student Data'}
-                )
+                Last Cleanup Verified (
+                {CLEANUP_OPTIONS[lastCleanupResult.operation]?.title || lastCleanupResult.operation})
               </p>
               <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold">
                 {lastCleanupResult.total_deleted} total deleted
@@ -598,20 +619,30 @@ export default function CompetitionSettings() {
           </div>
         )}
 
-        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {[CLEANUP_OPTIONS.submissions_and_communications, CLEANUP_OPTIONS.all_student_data].map(
-            (opt) => (
-              <div
-                key={opt.key}
-                className="flex flex-col justify-between rounded-2xl border border-[#FFD6D3] bg-[#FFF9F8] p-5 text-xs"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
+        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
+          {[
+            CLEANUP_OPTIONS.submissions_and_communications,
+            CLEANUP_OPTIONS.all_student_data,
+            CLEANUP_OPTIONS.reset_all_event_data,
+          ].map((opt) => (
+            <div
+              key={opt.key}
+              className="flex flex-col justify-between rounded-2xl border border-[#FFD6D3] bg-[#FFF9F8] p-5 text-xs"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
                     <h3 className="text-sm font-extrabold text-[#252640]">{opt.title}</h3>
-                    <span className="rounded-lg bg-[#FFEBE9] px-2 py-0.5 text-[10px] font-extrabold text-[#C8433E]">
-                      Phrase Required
-                    </span>
+                    {opt.subtitle && (
+                      <p className="mt-0.5 text-[11px] font-semibold text-[#777B98]">
+                        {opt.subtitle}
+                      </p>
+                    )}
                   </div>
+                  <span className="shrink-0 rounded-lg bg-[#FFEBE9] px-2 py-0.5 text-[10px] font-extrabold text-[#C8433E]">
+                    Phrase Required
+                  </span>
+                </div>
                   <p className="mt-2 leading-relaxed text-[#525573]">{opt.description}</p>
 
                   <div className="mt-4 space-y-2 rounded-xl border border-[#FFE0DE] bg-white p-3 text-[11px]">
@@ -645,8 +676,7 @@ export default function CompetitionSettings() {
                   </button>
                 </div>
               </div>
-            )
-          )}
+          ))}
         </div>
       </section>
 

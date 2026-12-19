@@ -4,7 +4,10 @@ import { useChallenges } from '../../context/ChallengeContext';
 import { AnimatedCounter } from '../common/AnimatedCounter';
 
 export function StatsCards() {
-  const { stats, currentRank } = useChallenges();
+  const { stats, currentRank, totalDays } = useChallenges();
+  const seasonTotal = Math.max(1, Number(totalDays) || 1);
+  const solvedCount = Number(stats.solvedCount) || 0;
+  const remainingChallenges = Math.max(0, seasonTotal - solvedCount);
 
   const adjPart =
     stats.manualAdjustmentPoints > 0
@@ -27,9 +30,9 @@ export function StatsCards() {
     },
     {
       label: 'Problems Solved',
-      value: stats.solvedCount,
-      suffix: '/30',
-      hint: `${30 - stats.solvedCount} challenges left in season`,
+      value: solvedCount,
+      suffix: `/${seasonTotal}`,
+      hint: `${remainingChallenges} ${remainingChallenges === 1 ? 'challenge' : 'challenges'} left in season`,
       icon: CheckCircle2,
       bg: 'bg-[#E5F8F0]/80',
       iconBg: 'bg-white text-[#1E8E68]',

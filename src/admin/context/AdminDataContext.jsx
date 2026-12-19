@@ -1075,10 +1075,15 @@ export function AdminDataProvider({ children }) {
         }
       },
       executeDatabaseCleanup: async (operationKey, confirmationPhrase) => {
-        const endpoint =
-          operationKey === 'submissions_and_communications'
-            ? '/admin/settings/cleanup/submissions-and-communications'
-            : '/admin/settings/cleanup/all-student-data';
+        const endpointMap = {
+          submissions_and_communications: '/admin/settings/cleanup/submissions-and-communications',
+          all_student_data: '/admin/settings/cleanup/all-student-data',
+          reset_all_event_data: '/admin/settings/cleanup/reset-all-event-data',
+        };
+        const endpoint = endpointMap[operationKey];
+        if (!endpoint) {
+          return { ok: false, error: 'Unsupported cleanup operation.' };
+        }
         try {
           const res = await apiRequest(endpoint, {
             scope: 'admin',
@@ -1098,10 +1103,19 @@ export function AdminDataProvider({ children }) {
   );
 
   const effectiveCompDay = dashboardSummary?.current_day ?? currentCompDay;
+  const backendTotalDays =
+    dashboardSummary?.total_days ?? (hasLoadedOnce ? settings.totalDays : null);
   const effectiveTotalDays =
-    dashboardSummary?.total_days ??
+    backendTotalDays ??
     settings.totalDays ??
     computeTotalDays(settings.startDate, settings.endDate);
+
+  useEffect(() => {
+    const n = Number(backendTotalDays);
+    if (!Number.isFinite(n) || n < 1) return;
+    const brand = settings.competitionName || 'Decade Dash';
+    document.title = `${brand} — ${n} ${n === 1 ? 'Day' : 'Days'}. ${n} ${n === 1 ? 'Problem' : 'Problems'}.`;
+  }, [backendTotalDays, settings.competitionName]);
   const effectiveWindowState = useMemo(() => {
     if (dashboardSummary?.competition_status === 'upcoming') return 'pre_season';
     if (dashboardSummary?.competition_status === 'completed') return 'finale';

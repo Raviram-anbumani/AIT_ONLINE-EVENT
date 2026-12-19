@@ -1,11 +1,29 @@
 from collections.abc import Generator
+from pathlib import Path
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import BACKEND_ROOT, get_settings
 
 settings = get_settings()
+
+
+def _resolve_sqlite_url(database_url: str) -> str:
+    """Resolve relative SQLite paths cleanly against BACKEND_ROOT and ensure parent dirs exist."""
+    url = make_url(database_url)
+    if not url.drivername.startswith("sqlite"):
+        return database_url
+    db_path = url.database
+    if not db_path or db_path == ":memory:":
+        return database_url
+
+    p = Path(db_path)
+    if not p.is_absolute():
+        p = (BACKEND_ROOT / p).resolve()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return str(url.set(database=str(p)))
 
 
 def _build_engine_kwargs(database_url: str) -> dict:
@@ -13,7 +31,7 @@ def _build_engine_kwargs(database_url: str) -> dict:
         "pool_pre_ping": True,
     }
     if database_url.startswith("sqlite"):
-        kwargs["connect_args"] = {"check_same_thread": False}
+        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
     else:
         kwargs["connect_args"] = {"connect_timeout": 3}
         kwargs["pool_recycle"] = 1800
@@ -22,7 +40,19 @@ def _build_engine_kwargs(database_url: str) -> dict:
     return kwargs
 
 
-engine = create_engine(settings.DATABASE_URL, **_build_engine_kwargs(settings.DATABASE_URL))
+RESOLVED_DATABASE_URL = _resolve_sqlite_url(settings.DATABASE_URL)
+engine = create_engine(RESOLVED_DATABASE_URL, **_build_engine_kwargs(RESOLVED_DATABASE_URL))
+
+if RESOLVED_DATABASE_URL.startswith("sqlite"):
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite_pragmas(dbapi_conn, _connection_record) -> None:
+        cursor = dbapi_conn.cursor()
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL;")
+            cursor.execute("PRAGMA foreign_keys=ON;")
+            cursor.execute("PRAGMA busy_timeout=30000;")
+        finally:
+            cursor.close()
 
 SessionLocal = sessionmaker(
     autocommit=False,

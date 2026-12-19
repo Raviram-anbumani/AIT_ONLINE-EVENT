@@ -799,13 +799,17 @@ class AdminDatabaseCleanupRequest(BaseModel):
 
 
 class AdminDatabaseCleanupResult(BaseModel):
-    operation: Literal["submissions_and_communications", "all_student_data"]
+    operation: Literal[
+        "submissions_and_communications",
+        "all_student_data",
+        "reset_all_event_data",
+    ]
     status: Literal["completed"]
     executed_at_utc: datetime
     executed_at_ist: datetime
     admin_id: str
     admin_name: str
-    audit_log_id: str
+    audit_log_id: str | None = None
     total_deleted: int
     deleted_counts: dict[str, int]
     preserved_counts: dict[str, int]

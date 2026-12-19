@@ -540,3 +540,173 @@ def test_failed_cleanup_rolls_back_atomically_and_audits(
     assert failed_audit.action == "CLEANUP_ALL_STUDENTS_FAILED"
     assert failed_audit.admin_id == env["super_admin"].id
     assert "FAILED" in (failed_audit.reason or "")
+
+
+def test_option3_reset_all_event_data(
+    client: TestClient, db_session: Session, monkeypatch
+) -> None:
+    """Option 3 wipes all event/testing data including challenges, import batches, and audit logs,
+    while preserving admins, active admin session, competition settings, scoring configs, and badge defs."""
+    from app.models.coding_session import CodingSession, CodingSessionEvent
+    from app.models.excel_import_batch import ExcelImportBatch
+
+    env = _seed_full_competition_dataset(client, db_session)
+
+    # Seed an ExcelImportBatch and ensure non-empty challenges & audit logs exist
+    db_session.add(
+        ExcelImportBatch(
+            filename="test_batch.xlsx",
+            admin_id=env["super_admin"].id,
+            admin_name=env["super_admin"].name,
+            total_non_empty_rows=2,
+            valid_rows_count=2,
+            assigned_count=2,
+            pooled_count=0,
+            replaced_count=0,
+            skipped_conflicts_count=0,
+            skipped_invalid_count=0,
+            missing_slots_remaining=28,
+            summary_message="Test import batch",
+        )
+    )
+    db_session.commit()
+
+    pre_admins = db_session.scalar(select(func.count(Admin.id)))
+    pre_admin_sessions = db_session.scalar(
+        select(func.count(AuthSession.id)).where(AuthSession.account_type == "admin")
+    )
+    pre_settings = db_session.scalar(select(CompetitionSettings).limit(1))
+    assert pre_settings is not None
+    pre_start = pre_settings.start_date
+    pre_end = pre_settings.end_date
+    pre_name = pre_settings.competition_name
+    pre_scoring = db_session.scalar(select(func.count(ScoringConfig.id)))
+    pre_ach_defs = db_session.scalar(select(func.count(AchievementDefinition.id)))
+    pre_challenges = db_session.scalar(select(func.count(Challenge.id)))
+    pre_audits = db_session.scalar(select(func.count(AuditLog.id)))
+    assert pre_challenges > 0
+    assert pre_audits > 0
+
+    # Auth & phrase guards
+    assert (
+        client.post(
+            "/api/v1/admin/settings/cleanup/reset-all-event-data",
+            json={"confirmation_phrase": "RESET FOR TESTING"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/admin/settings/cleanup/reset-all-event-data",
+            headers={"Authorization": f"Bearer {env['stu1_tok']}"},
+            json={"confirmation_phrase": "RESET FOR TESTING"},
+        ).status_code
+        in (401, 403)
+    )
+    assert (
+        client.post(
+            "/api/v1/admin/settings/cleanup/reset-all-event-data",
+            headers={"Authorization": f"Bearer {env['super_tok']}"},
+            json={"confirmation_phrase": "WRONG PHRASE"},
+        ).status_code
+        == 422
+    )
+
+    # Atomic rollback check on simulated mid-reset failure
+    calls = {"n": 0}
+    real_snapshot = cleanup_svc._snapshot_preserved_counts
+
+    def _fail_on_second(db):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise RuntimeError("Simulated mid-reset failure")
+        return real_snapshot(db)
+
+    monkeypatch.setattr(cleanup_svc, "_snapshot_preserved_counts", _fail_on_second)
+    fail_res = client.post(
+        "/api/v1/admin/settings/cleanup/reset-all-event-data",
+        headers={"Authorization": f"Bearer {env['super_tok']}"},
+        json={"confirmation_phrase": "RESET FOR TESTING"},
+    )
+    assert fail_res.status_code == 500
+    monkeypatch.undo()
+    db_session.expire_all()
+    assert db_session.scalar(select(func.count(Challenge.id))) == pre_challenges
+    assert db_session.scalar(select(func.count(Student.id))) > 0
+
+    # Execute full Reset All Event Data cleanly
+    res = client.post(
+        "/api/v1/admin/settings/cleanup/reset-all-event-data",
+        headers={"Authorization": f"Bearer {env['super_tok']}"},
+        json={"confirmation_phrase": "RESET FOR TESTING"},
+    )
+    assert res.status_code == 200, res.text
+    data = res.json()["data"]
+    assert data["operation"] == "reset_all_event_data"
+    assert data["status"] == "completed"
+    assert data["audit_log_id"] is None
+    assert data["post_cleanup_verified"] is True
+    assert data["deleted_counts"]["challenges"] == pre_challenges
+    assert data["deleted_counts"]["excel_import_batches"] == 1
+    assert data["deleted_counts"]["audit_logs"] >= pre_audits
+
+    db_session.expire_all()
+    # Every wiped table must be strictly 0
+    for model in (
+        Student,
+        Challenge,
+        ExcelImportBatch,
+        Submission,
+        CodingSession,
+        CodingSessionEvent,
+        PointTransaction,
+        PointAdjustment,
+        DailyLogin,
+        StreakMilestoneAward,
+        StudentAchievement,
+        Notification,
+        StudentActivity,
+        LeaderboardSnapshot,
+        Announcement,
+        AuditLog,
+    ):
+        assert db_session.scalar(select(func.count(model.id))) == 0, f"{model.__tablename__} not empty"
+    assert (
+        db_session.scalar(
+            select(func.count(AuthSession.id)).where(AuthSession.account_type == "student")
+        )
+        == 0
+    )
+
+    # Strictly preserved tables & admin session stays active
+    assert db_session.scalar(select(func.count(Admin.id))) == pre_admins
+    assert (
+        db_session.scalar(
+            select(func.count(AuthSession.id)).where(AuthSession.account_type == "admin")
+        )
+        == pre_admin_sessions
+    )
+    post_settings = db_session.scalar(select(CompetitionSettings).limit(1))
+    assert post_settings is not None
+    assert post_settings.start_date == pre_start
+    assert post_settings.end_date == pre_end
+    assert post_settings.competition_name == pre_name
+    assert db_session.scalar(select(func.count(ScoringConfig.id))) == pre_scoring
+    assert db_session.scalar(select(func.count(AchievementDefinition.id))) == pre_ach_defs
+
+    # Admin stays logged in and dashboard handles completely empty state cleanly
+    assert (
+        client.get(
+            "/api/v1/auth/admin/me",
+            headers={"Authorization": f"Bearer {env['super_tok']}"},
+        ).status_code
+        == 200
+    )
+    dash = client.get(
+        "/api/v1/admin/dashboard",
+        headers={"Authorization": f"Bearer {env['super_tok']}"},
+    )
+    assert dash.status_code == 200
+    assert dash.json()["data"]["total_registered_students"] == 0
+    assert dash.json()["data"]["assigned_challenges"] == 0
+    assert dash.json()["data"]["pending_submissions"] == 0

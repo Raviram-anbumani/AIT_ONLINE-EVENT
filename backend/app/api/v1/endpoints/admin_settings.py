@@ -20,6 +20,7 @@ from app.schemas.common import ApiResponse
 from app.services.admin_cleanup_service import (
     clear_all_student_data,
     clear_submissions_and_communications,
+    reset_all_event_data,
 )
 from app.services.admin_governance_service import (
     get_admin_competition_settings,
@@ -128,5 +129,30 @@ def cleanup_all_student_data_endpoint(
     return ApiResponse(
         success=True,
         message="All student data and communications cleared safely.",
+        data=data,
+    )
+
+
+@router.post(
+    "/cleanup/reset-all-event-data",
+    response_model=ApiResponse[AdminDatabaseCleanupResult],
+)
+def cleanup_reset_all_event_data_endpoint(
+    payload: AdminDatabaseCleanupRequest,
+    admin: Annotated[
+        Admin, Depends(require_permission(Permission.EDIT_COMPETITION_SETTINGS))
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    now_utc: Annotated[datetime, Depends(get_authoritative_now)],
+) -> ApiResponse[AdminDatabaseCleanupResult]:
+    data = reset_all_event_data(
+        db,
+        admin=admin,
+        confirmation_phrase=payload.confirmation_phrase,
+        now_utc=now_utc,
+    )
+    return ApiResponse(
+        success=True,
+        message="All event data has been reset safely for testing.",
         data=data,
     )

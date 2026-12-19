@@ -14,6 +14,20 @@ from app.db.session import check_db_connectivity
 
 settings = get_settings()
 
+if settings.is_production:
+    if (
+        settings.JWT_SECRET_KEY.startswith("dev-insecure")
+        or settings.JWT_REFRESH_SECRET_KEY.startswith("dev-insecure")
+    ):
+        logger.warning(
+            "SECURITY WARNING: Default insecure JWT secret(s) detected in production! "
+            "Set strong JWT_SECRET_KEY and JWT_REFRESH_SECRET_KEY environment variables."
+        )
+    if "*" in settings.frontend_origins_list:
+        logger.warning(
+            "SECURITY WARNING: Wildcard '*' in FRONTEND_ORIGINS is incompatible with allow_credentials=True."
+        )
+
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
@@ -81,6 +95,19 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
             "message": "An unexpected internal error occurred.",
         },
     )
+
+
+@app.get("/health", tags=["Health"])
+def root_health_check() -> dict:
+    db_ok, db_detail = check_db_connectivity()
+    now_ist = to_ist(get_authoritative_now_utc())
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "environment": settings.ENVIRONMENT,
+        "database": db_detail,
+        "timezone": settings.TIMEZONE,
+        "server_time_ist": now_ist.isoformat(),
+    }
 
 
 @app.get(f"{settings.API_V1_PREFIX}/health", tags=["Health"])
