@@ -27,6 +27,11 @@ if settings.is_production:
         logger.warning(
             "SECURITY WARNING: Wildcard '*' in FRONTEND_ORIGINS is incompatible with allow_credentials=True."
         )
+    if settings.DATABASE_URL.startswith("sqlite") and ":////" not in settings.DATABASE_URL:
+        logger.warning(
+            "STORAGE WARNING: Relative SQLite DATABASE_URL detected in production. "
+            "Use an absolute persistent volume path such as sqlite:////data/decanddash.db on Railway."
+        )
 
 app = FastAPI(
     title=settings.APP_NAME,

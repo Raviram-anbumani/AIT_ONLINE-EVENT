@@ -6,6 +6,7 @@ from sqlalchemy import engine_from_config, pool
 import app.models  # noqa: F401 - register all SQLAlchemy models on Base.metadata
 from app.core.config import get_settings
 from app.db.base import Base
+from app.db.session import _resolve_sqlite_url
 
 config = context.config
 
@@ -14,7 +15,8 @@ if config.config_file_name is not None:
 
 settings = get_settings()
 if not config.get_main_option("sqlalchemy.url"):
-    config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
+    resolved_url = _resolve_sqlite_url(settings.DATABASE_URL)
+    config.set_main_option("sqlalchemy.url", resolved_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 

@@ -32,6 +32,11 @@ def _build_engine_kwargs(database_url: str) -> dict:
     }
     if database_url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
+        # Avoid choking on simultaneous student autosaves/submissions in single-process FastAPI.
+        if ":memory:" not in database_url:
+            kwargs["pool_size"] = 10
+            kwargs["max_overflow"] = 20
+            kwargs["pool_timeout"] = 30
     else:
         kwargs["connect_args"] = {"connect_timeout": 3}
         kwargs["pool_recycle"] = 1800
@@ -49,8 +54,11 @@ if RESOLVED_DATABASE_URL.startswith("sqlite"):
         cursor = dbapi_conn.cursor()
         try:
             cursor.execute("PRAGMA journal_mode=WAL;")
+            cursor.execute("PRAGMA synchronous=NORMAL;")
             cursor.execute("PRAGMA foreign_keys=ON;")
             cursor.execute("PRAGMA busy_timeout=30000;")
+            cursor.execute("PRAGMA temp_store=MEMORY;")
+            cursor.execute("PRAGMA wal_autocheckpoint=1000;")
         finally:
             cursor.close()
 
@@ -63,10 +71,13 @@ SessionLocal = sessionmaker(
 
 
 def get_db() -> Generator[Session, None, None]:
-    """Yield a transactional SQLAlchemy session per HTTP request."""
+    """Yield a transactional SQLAlchemy session per HTTP request, rolling back on error."""
     db = SessionLocal()
     try:
         yield db
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 
