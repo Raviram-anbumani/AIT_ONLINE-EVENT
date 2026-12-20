@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { MAX_ARENA_EXITS } from '../utils/arenaConstants';
 import { MOCK_ACHIEVEMENTS } from '../data/mockAchievements';
 import { notifyClockUpdated, useCountdown } from '../hooks/useCountdown';
 import { apiRequest } from '../services/apiClient';
@@ -592,19 +593,38 @@ function ChallengeProviderInner({ user, children }) {
     const earnedMap = new Map(
       (dashboard?.earned_achievements || []).map((a) => [a.badge_id, a])
     );
-    return MOCK_ACHIEVEMENTS.map((def) => {
+    const defs =
+      Array.isArray(dashboard?.achievement_definitions) &&
+      dashboard.achievement_definitions.length > 0
+        ? dashboard.achievement_definitions.map((d) => ({
+            id: d.id,
+            name: d.name,
+            description: d.description,
+            requirement: d.requirement,
+            iconName: d.icon_name,
+            accent: d.accent,
+            pointsHint: d.points_hint,
+            metric: d.metric,
+            target: d.target,
+          }))
+        : MOCK_ACHIEVEMENTS;
+
+    return defs.map((def) => {
       const earned = earnedMap.get(def.id);
       let currentVal = 0;
       if (def.metric === 'solvedCount') currentVal = stats.solvedCount;
       else if (def.metric === 'hardSolved') currentVal = stats.hardSolved;
       else if (def.metric === 'longestStreak') currentVal = stats.longestStreak;
 
-      const progressPct = Math.min(100, Math.round((currentVal / def.target) * 100));
+      const target = Math.max(1, Number(def.target) || 1);
+      const progressPct = Math.min(100, Math.round((currentVal / target) * 100));
       return {
         ...def,
-        unlocked: Boolean(earned) || currentVal >= def.target,
+        target,
+        unlocked: Boolean(earned) || currentVal >= target,
         unlockedAt: earned?.unlocked_at || null,
-        progressCurrent: Math.min(currentVal, def.target),
+        currentValue: Math.min(currentVal, target),
+        progressCurrent: Math.min(currentVal, target),
         progressPct: earned ? 100 : progressPct,
       };
     });
@@ -614,8 +634,11 @@ function ChallengeProviderInner({ user, children }) {
     () => ({
       exitsUsed: todayChallengeData?.exits_used ?? dashboard?.today_exits_used ?? 0,
       exitsRemaining:
-        todayChallengeData?.exits_remaining ?? dashboard?.today_exits_remaining ?? 5,
-      maxExits: todayChallengeData?.max_exits ?? dashboard?.today_max_exits ?? 5,
+        todayChallengeData?.exits_remaining ??
+        dashboard?.today_exits_remaining ??
+        MAX_ARENA_EXITS,
+      maxExits:
+        todayChallengeData?.max_exits ?? dashboard?.today_max_exits ?? MAX_ARENA_EXITS,
       arenaStatus:
         todayChallengeData?.arena_status || dashboard?.today_arena_status || 'NOT_STARTED',
       submittedVersionsCount: todayChallengeData?.submitted_versions_count ?? 0,

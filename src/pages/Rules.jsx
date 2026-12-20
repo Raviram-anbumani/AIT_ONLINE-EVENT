@@ -19,6 +19,7 @@ import {
   CODING_TIME_BONUS_RULES,
   LATEST_SUBMISSION_RULE_BODY,
   LATEST_SUBMISSION_RULE_TITLE,
+  MAX_ARENA_EXITS,
 } from '../utils/arenaConstants';
 import { SEASON_CONFIG } from '../utils/dates';
 import { DEFAULT_CODING_TIME_BONUS_TIERS } from '../utils/scoring';
@@ -31,6 +32,7 @@ export default function Rules() {
   const startDateLabel = competitionInfo?.start_date || SEASON_CONFIG.eventStartDate;
   const endDateLabel = competitionInfo?.end_date || SEASON_CONFIG.challengeEndDate;
   const conclusionLabel = competitionInfo?.conclusion_date || SEASON_CONFIG.eventEndDate;
+  const maxArenaExits = competitionInfo?.max_arena_exits ?? MAX_ARENA_EXITS;
   const winnerWindow =
     competitionInfo?.winner_announcement_period || SEASON_CONFIG.winnerAnnouncementWindow;
 
@@ -49,9 +51,9 @@ export default function Rules() {
     },
     {
       id: 'submission',
-      title: '3. Proctored Coding Arena, Clipboard Protection & 5-Exit Rule',
+      title: `3. Proctored Coding Arena, Clipboard Protection & ${maxArenaExits}-Exit Rule`,
       icon: Send,
-      body: 'Write and submit your solution exclusively inside the Decade Dash Proctored Coding Arena. Fullscreen mode is required throughout coding, and copy, cut, paste, and drag-and-drop are disabled inside the arena editor. Switching tabs or leaving fullscreen pauses the active timer and logs proctoring events. Each challenge allows up to 5 unsuccessful Coding Arena exits; submitting code or receiving a rejection does not consume an exit.',
+      body: `Write and submit your solution exclusively inside the Decade Dash Proctored Coding Arena. Fullscreen mode is required throughout coding, and copy, cut, paste, and drag-and-drop are disabled inside the arena editor. Switching tabs or leaving fullscreen pauses the active timer and logs proctoring events. Each challenge allows up to ${maxArenaExits} unsuccessful Coding Arena exits; submitting code or receiving a rejection does not consume an exit.`,
     },
     {
       id: 'verification',
@@ -110,7 +112,7 @@ export default function Rules() {
             Proctored Coding Arena Rules &amp; Automated Scoring
           </h2>
           <p className="mt-1.5 text-sm text-[#525573]">
-            Solve and submit inside the Coding Arena between 12:00 AM and 11:59:59 PM IST (max 5 exits per challenge).
+            Solve and submit inside the Coding Arena between 12:00 AM and 11:59:59 PM IST (max {maxArenaExits} exits per challenge).
           </p>
         </div>
 
@@ -200,7 +202,7 @@ export default function Rules() {
             • Receiving a rejection does not consume an additional exit attempt.
           </li>
           <li className="rounded-xl border border-[#D6CBFF] bg-white px-3.5 py-2.5 font-semibold">
-            • Only a confirmed exit from an unsuccessful coding session consumes 1 of 5 exits.
+            • Only a confirmed exit from an unsuccessful coding session consumes 1 of {maxArenaExits} exits.
           </li>
           <li className="rounded-xl border border-[#D6CBFF] bg-white px-3.5 py-2.5 font-semibold">
             • Accepted solutions permanently complete and lock the challenge within the daily window.
@@ -219,7 +221,7 @@ export default function Rules() {
             </p>
           </div>
           <span className="rounded-full bg-[#EEE9FF] px-3 py-1 text-xs font-extrabold text-[#5741C8]">
-            Max Exits / Challenge: {competitionInfo?.max_arena_exits ?? 5}
+            Max Exits / Challenge: {maxArenaExits}
           </span>
         </div>
         <ol className="mt-4 grid grid-cols-1 gap-2.5 md:grid-cols-2 text-xs text-[#525573]">

@@ -151,7 +151,7 @@ export function SubmissionPanel({ problem }) {
           </div>
 
           <p className="mt-2 text-[11px] font-medium text-[#777B98]">
-            Submitting code, replacing a pending submission, or receiving a rejection never consumes an exit attempt. Only explicitly exiting the arena consumes 1 of 5 attempts.
+            Submitting code, replacing a pending submission, or receiving a rejection never consumes an exit attempt. Only explicitly exiting the arena consumes 1 of {maxExits} attempts.
           </p>
         </div>
 
@@ -171,10 +171,10 @@ export function SubmissionPanel({ problem }) {
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#C8433E]" />
               <div>
                 <p className="font-extrabold text-[#C8433E]">
-                  Maximum Coding Arena Exit Attempts Reached (5 / 5)
+                  Maximum Coding Arena Exit Attempts Reached ({maxExits} / {maxExits})
                 </p>
                 <p className="mt-1">
-                  You have exhausted all 5 unsuccessful exits for today&apos;s challenge. Any previously submitted code versions remain visible to administrators for review.
+                  You have exhausted all {maxExits} unsuccessful exits for today&apos;s challenge. Any previously submitted code versions remain visible to administrators for review.
                 </p>
               </div>
             </div>
@@ -199,7 +199,7 @@ export function SubmissionPanel({ problem }) {
                 )}
                 <span>
                   {attemptsExhausted
-                    ? 'Arena Locked (5/5 Exits Used)'
+                    ? `Arena Locked (${maxExits}/${maxExits} Exits Used)`
                     : isClosed
                     ? 'Assessment Window Closed'
                     : buttonLabel}

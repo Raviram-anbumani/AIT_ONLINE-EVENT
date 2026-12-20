@@ -13,6 +13,7 @@ import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { StudentAvatar } from '../../components/common/StudentAvatar';
 import { LeaderboardPodium } from '../../components/leaderboard/LeaderboardPodium';
+import { DEPARTMENTS } from '../../constants/departments';
 import { SUBMISSION_STATUS } from '../../utils/calendarStatus';
 import { formatISTTimeString } from '../../utils/dates';
 import { hasPermission, PERMISSIONS } from '../../utils/permissions';
@@ -35,10 +36,12 @@ export default function LeaderboardManagement() {
   const pendingCount = submissions.filter((s) => s.status === SUBMISSION_STATUS.PENDING).length;
   const canFreeze = hasPermission(adminUser, PERMISSIONS.FREEZE_LEADERBOARD, settings);
 
-  const departments = useMemo(
-    () => ['All', ...Array.from(new Set(students.map((s) => s.department))).sort()],
-    [students]
-  );
+  const departments = useMemo(() => {
+    const extra = students
+      .map((s) => s.department)
+      .filter((d) => d && !DEPARTMENTS.includes(d));
+    return ['All', ...DEPARTMENTS, ...Array.from(new Set(extra)).sort()];
+  }, [students]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -228,7 +231,7 @@ export default function LeaderboardManagement() {
                 setDeptFilter(e.target.value);
                 setPage(1);
               }}
-              className="rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 text-xs font-bold outline-none"
+              className="max-w-[280px] truncate rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 text-xs font-bold outline-none"
             >
               {departments.map((d) => (
                 <option key={d} value={d}>
@@ -243,7 +246,7 @@ export default function LeaderboardManagement() {
                 setYearFilter(e.target.value);
                 setPage(1);
               }}
-              className="rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 text-xs font-bold outline-none"
+              className="max-w-[280px] truncate rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 text-xs font-bold outline-none"
             >
               {['All', 'First Year', 'Second Year', 'Third Year', 'Final Year'].map((y) => (
                 <option key={y} value={y}>

@@ -7,7 +7,7 @@ import { DifficultyBadge, StatusBadge } from '../components/common/StatusBadge';
 import { SubmissionCountdown } from '../components/common/SubmissionCountdown';
 import { useChallenges } from '../context/ChallengeContext';
 import { SUBMISSION_STATUS } from '../utils/calendarStatus';
-import { formatDurationClock } from '../utils/arenaConstants';
+import { formatDurationClock, MAX_ARENA_EXITS } from '../utils/arenaConstants';
 import { formatDecDisplayDate } from '../utils/dates';
 import { calculateCodingActiveTimeBonus, getMatchingCodingTimeTier } from '../utils/scoring';
 
@@ -199,7 +199,7 @@ export default function TodaysQuest() {
                   1. Write and submit your code inside the Proctored Coding Arena (12:00 AM – 11:59:59 PM IST).
                 </li>
                 <li>
-                  2. Fullscreen mode is required; maximum 5 unsuccessful arena exits are allowed per challenge.
+                  2. Fullscreen mode is required; maximum {todayArenaSummary?.maxExits ?? MAX_ARENA_EXITS} unsuccessful arena exits are allowed per challenge.
                 </li>
                 <li>
                   3. Copy, cut, paste, and drag-and-drop are strictly disabled inside the Coding Arena editor.

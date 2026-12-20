@@ -97,8 +97,8 @@ def test_arena_consent_drafts_proctoring_and_submission_flow(
         ov0_data = ov0.json()["data"]
         assert ov0_data["arena_status"] == "NOT_STARTED"
         assert ov0_data["exits_used"] == 0
-        assert ov0_data["exits_remaining"] == 5
-        assert ov0_data["max_exits"] == 5
+        assert ov0_data["exits_remaining"] == 3
+        assert ov0_data["max_exits"] == 3
         assert len(ov0_data["assessment_rules"]) == 15
         assert "Latest Submission Is Considered for Review" in " ".join(
             ov0_data["assessment_rules"]
@@ -200,7 +200,7 @@ def test_arena_consent_drafts_proctoring_and_submission_flow(
         # Overview confirms both drafts persisted and ZERO exit attempts consumed so far
         ov_mid = client.get("/api/v1/student/arena/challenges/dec-day-1", headers=_auth(tok_stu)).json()["data"]
         assert ov_mid["exits_used"] == 0
-        assert ov_mid["exits_remaining"] == 5
+        assert ov_mid["exits_remaining"] == 3
         assert ov_mid["active_session"]["drafts"]["python3"] == py_code
         assert ov_mid["active_session"]["drafts"]["cpp"] == cpp_code
 
@@ -240,7 +240,7 @@ def test_arena_consent_drafts_proctoring_and_submission_flow(
             "/api/v1/student/arena/challenges/dec-day-1", headers=_auth(tok_stu)
         ).json()["data"]
         assert ov_post_sub["exits_used"] == 0
-        assert ov_post_sub["exits_remaining"] == 5
+        assert ov_post_sub["exits_remaining"] == 3
         assert ov_post_sub["arena_status"] == "PENDING_ADMIN_VERIFICATION"
 
         # 7. Admin Verification Queue shows complete untruncated source, language, LeetCode link & proctoring events
@@ -260,7 +260,7 @@ def test_arena_consent_drafts_proctoring_and_submission_flow(
         detail_data = adm_detail.json()["data"]
         assert detail_data["source_code"] == py_code
         assert detail_data["student_exits_used"] == 0
-        assert detail_data["student_exits_remaining"] == 5
+        assert detail_data["student_exits_remaining"] == 3
         assert len(detail_data["proctoring_events"]) >= 3
 
         # 8. Admin rejects Version 1 -> REJECTED_RETRY_AVAILABLE without consuming exit
@@ -276,7 +276,7 @@ def test_arena_consent_drafts_proctoring_and_submission_flow(
             "/api/v1/student/arena/challenges/dec-day-1", headers=_auth(tok_stu)
         ).json()["data"]
         assert ov_after_rej["exits_used"] == 0
-        assert ov_after_rej["exits_remaining"] == 5
+        assert ov_after_rej["exits_remaining"] == 3
         assert ov_after_rej["arena_status"] == "REJECTED_RETRY_AVAILABLE"
 
         # 9. Student submits refined Version 2 -> Admin Accepts -> Auto-scores + closes session COMPLETED_ACCEPTED
@@ -333,7 +333,7 @@ def test_five_exit_limit_draft_carryover_and_attempt_exhaustion(
         )
 
         last_code = ""
-        for exit_idx in range(1, 6):
+        for exit_idx in range(1, 4):
             consent = client.post(
                 "/api/v1/student/arena/challenges/dec-day-1/consent",
                 headers=_auth(tok_stu),
@@ -366,7 +366,7 @@ def test_five_exit_limit_draft_carryover_and_attempt_exhaustion(
             assert exit_res.status_code == 200, exit_res.text
             ov_after = exit_res.json()["data"]
             assert ov_after["exits_used"] == exit_idx
-            assert ov_after["exits_remaining"] == 5 - exit_idx
+            assert ov_after["exits_remaining"] == 3 - exit_idx
 
             # Idempotent duplicate exit call on same exited session must NOT increment further
             dup_exit = client.post(
@@ -377,11 +377,11 @@ def test_five_exit_limit_draft_carryover_and_attempt_exhaustion(
             assert dup_exit.status_code == 200
             assert dup_exit.json()["data"]["exits_used"] == exit_idx
 
-        # 6th attempt must be strictly blocked with 403 / ATTEMPTS_EXHAUSTED
+        # 4th attempt must be strictly blocked with 403 / ATTEMPTS_EXHAUSTED
         ov_final = client.get(
             "/api/v1/student/arena/challenges/dec-day-1", headers=_auth(tok_stu)
         ).json()["data"]
-        assert ov_final["exits_used"] == 5
+        assert ov_final["exits_used"] == 3
         assert ov_final["exits_remaining"] == 0
         assert ov_final["arena_status"] == "ATTEMPTS_EXHAUSTED"
         assert ov_final["can_start_or_resume"] is False
@@ -400,7 +400,7 @@ def test_five_exit_limit_draft_carryover_and_attempt_exhaustion(
             )
             assert day2_ov.status_code == 200
             assert day2_ov.json()["data"]["exits_used"] == 0
-            assert day2_ov.json()["data"]["exits_remaining"] == 5
+            assert day2_ov.json()["data"]["exits_remaining"] == 3
             assert day2_ov.json()["data"]["can_start_or_resume"] is True
 
 
@@ -578,7 +578,7 @@ def test_admin_settings_challenge_formats_and_cleanup_arena_integration(
             "/api/v1/student/arena/challenges/dec-day-1", headers=_auth(tok_stu)
         ).json()["data"]
         assert ov_reset["exits_used"] == 0
-        assert ov_reset["exits_remaining"] == 5
+        assert ov_reset["exits_remaining"] == 3
         assert ov_reset["submissions"] == []
 
 
@@ -988,7 +988,7 @@ def test_strict_exam_proctoring_pause_resume_navigation_and_accepted_exit_guard(
         # Verify 0 exit attempts consumed across all violation events
         ov_mid = client.get("/api/v1/student/arena/challenges/dec-day-1", headers=_auth(tok_stu)).json()["data"]
         assert ov_mid["exits_used"] == 0
-        assert ov_mid["exits_remaining"] == 5
+        assert ov_mid["exits_remaining"] == 3
 
         # Explicit confirm_exit=False is rejected (422)
         unconfirmed = client.post(
@@ -1023,7 +1023,7 @@ def test_strict_exam_proctoring_pause_resume_navigation_and_accepted_exit_guard(
         assert ex1.status_code == 200, ex1.text
         ex1_data = ex1.json()["data"]
         assert ex1_data["exits_used"] == 1
-        assert ex1_data["exits_remaining"] == 4
+        assert ex1_data["exits_remaining"] == 2
         assert ex1_data["session_history"][0]["active_duration_seconds"] == 180
         assert ex1_data["session_history"][0]["drafts"]["python3"] == draft_v1
         ev_types = [ev["event_type"] for ev in ex1_data["session_history"][0]["events"]]
@@ -1067,7 +1067,7 @@ def test_strict_exam_proctoring_pause_resume_navigation_and_accepted_exit_guard(
         ov_done = client.get("/api/v1/student/arena/challenges/dec-day-1", headers=_auth(tok_stu)).json()["data"]
         assert ov_done["arena_status"] == "COMPLETED_ACCEPTED"
         assert ov_done["exits_used"] == 1  # Unchanged!
-        assert ov_done["exits_remaining"] == 4
+        assert ov_done["exits_remaining"] == 2
 
 
 def test_latest_submission_only_admin_review_and_history_preservation(
@@ -1238,7 +1238,7 @@ def test_latest_submission_only_admin_review_and_history_preservation(
             "/api/v1/student/arena/challenges/dec-day-1", headers=_auth(tok_stu)
         ).json()["data"]
         assert ov_final["exits_used"] == 0
-        assert ov_final["exits_remaining"] == 5
+        assert ov_final["exits_remaining"] == 3
         assert ov_final["arena_status"] == "COMPLETED_ACCEPTED"
 
         # 6. Concurrent submissions on Day 2 MUST leave strictly 1 latest/pending row
@@ -1386,7 +1386,7 @@ def test_strict_exit_confirmation_cancel_bursts_and_db_failure_rollback(
             "/api/v1/student/arena/challenges/dec-day-1", headers=_auth(tok_stu)
         ).json()["data"]
         assert ov_mid["exits_used"] == 0
-        assert ov_mid["exits_remaining"] == 5
+        assert ov_mid["exits_remaining"] == 3
 
     # Active 45s more -> total active should become 135s, then simulate DB commit failure on /exit -> 0 attempt deducted
     with freeze_clock(datetime(2026, 12, 1, 10, 2, 45, tzinfo=IST)):
@@ -1421,7 +1421,7 @@ def test_strict_exit_confirmation_cancel_bursts_and_db_failure_rollback(
             "/api/v1/student/arena/challenges/dec-day-1", headers=_auth(tok_stu)
         ).json()["data"]
         assert ov_after_err["exits_used"] == 0
-        assert ov_after_err["exits_remaining"] == 5
+        assert ov_after_err["exits_remaining"] == 3
 
         # Student retries Exit and Consume Attempt cleanly + duplicate HTTP retry -> strictly 1 attempt consumed
         for _ in range(2):
@@ -1439,7 +1439,7 @@ def test_strict_exit_confirmation_cancel_bursts_and_db_failure_rollback(
             assert ex_res.status_code == 200
             data = ex_res.json()["data"]
             assert data["exits_used"] == 1
-            assert data["exits_remaining"] == 4
+            assert data["exits_remaining"] == 2
             assert data["arena_status"] == "INSTRUCTIONS_PENDING"
 
         db_session.expire_all()

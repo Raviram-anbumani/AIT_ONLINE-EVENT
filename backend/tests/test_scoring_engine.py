@@ -409,7 +409,7 @@ def test_streaks_milestones_out_of_order_verification_and_no_duplicate_awards(
         == 1
     )
 
-    # Check 7, 15, and 30 day milestones cleanly award 15, 30, 100 and NEVER twice
+    # Check 5, 7, and 11 day milestones cleanly award 15, 25, 100 and NEVER twice
     comp_settings = db_session.scalar(select(CompetitionSettings).limit(1))
     cfg = db_session.scalar(select(ScoringConfig).where(ScoringConfig.is_active.is_(True)))
     assert comp_settings is not None and cfg is not None
@@ -423,7 +423,7 @@ def test_streaks_milestones_out_of_order_verification_and_no_duplicate_awards(
     )
     db_session.commit()
     breakdown = get_student_point_breakdown(db_session, student_id=student.id)
-    assert breakdown.streak_bonus_points == 5 + 15 + 30 + 100
+    assert breakdown.streak_bonus_points == 5 + 15 + 25 + 100
 
 
 def test_achievements_student_dashboard_summary_and_completion_bonus_toggle(
@@ -485,9 +485,9 @@ def test_achievements_student_dashboard_summary_and_completion_bonus_toggle(
         assert dash["difficulty_points"] == 30
         assert dash["time_bonus_points"] == 0
         assert dash["daily_login_points"] == 2
-        assert dash["streak_bonus_points"] == 150
+        assert dash["streak_bonus_points"] == 145
         assert dash["completion_bonus_points"] == 0
-        assert dash["total_points"] == 30 + 0 + 2 + 150
+        assert dash["total_points"] == 30 + 0 + 2 + 145
         badge_ids = {b["badge_id"] for b in dash["earned_achievements"]}
         assert badge_ids == {
             "first-blood",

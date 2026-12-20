@@ -72,7 +72,7 @@ export default function Login() {
                   Winners Announced Jan 2027
                 </p>
                 <p className="text-[11px] font-medium text-[#777B98]">
-                  30 daily challenges • Streak bonuses up to +100 pts
+                  Daily challenges • Streak bonuses up to +100 pts
                 </p>
               </div>
             </div>

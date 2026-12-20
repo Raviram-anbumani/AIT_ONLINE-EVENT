@@ -35,6 +35,7 @@ import { apiRequest } from '../services/apiClient';
 import {
   ARENA_CONSENT_STATEMENT,
   CODING_ASSESSMENT_RULES,
+  MAX_ARENA_EXITS,
   formatDurationClock,
   formatProctoringEventLabel,
   getLanguageMeta,
@@ -1335,7 +1336,7 @@ export default function CodingArena() {
     setExitActionError('');
     setRestrictionViolation(null);
     toast.warning(
-      `Exited Coding Arena (${res.overview?.exits_used ?? 0}/${res.overview?.max_exits ?? 5} exits used). Your draft is saved.`
+      `Exited Coding Arena (${res.overview?.exits_used ?? 0}/${res.overview?.max_exits ?? MAX_ARENA_EXITS} exits used). Your draft is saved.`
     );
 
     if (blockerRef.current?.state === 'blocked') {
@@ -1465,7 +1466,7 @@ export default function CodingArena() {
                   {isAccepted
                     ? 'Challenge Completed & Accepted!'
                     : overview.arena_status === 'ATTEMPTS_EXHAUSTED'
-                    ? 'Maximum Exit Attempts Reached (5 / 5)'
+                    ? `Maximum Exit Attempts Reached (${overview.max_exits} / ${overview.max_exits})`
                     : 'Coding Arena Closed'}
                 </h2>
                 <p className="mt-1 text-sm text-[#525573]">

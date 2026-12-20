@@ -115,12 +115,18 @@ def seed_core_reference_data(
             )
             counts["challenges"] += 1
 
-    existing_badges = set(db.scalars(select(AchievementDefinition.id)).all())
+    existing_badges = {
+        row.id: row for row in db.scalars(select(AchievementDefinition)).all()
+    }
     for badge in ACHIEVEMENT_DEFINITIONS_SEED:
-        if badge["id"] in existing_badges:
-            continue
-        db.add(AchievementDefinition(**badge))
-        counts["achievement_definitions"] += 1
+        existing_row = existing_badges.get(badge["id"])
+        if existing_row is None:
+            db.add(AchievementDefinition(**badge))
+            counts["achievement_definitions"] += 1
+        else:
+            for field, val in badge.items():
+                if field != "id":
+                    setattr(existing_row, field, val)
 
     db.flush()
     return counts

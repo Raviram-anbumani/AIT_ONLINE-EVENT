@@ -22,6 +22,7 @@ from app.core.time_ist import (
 )
 from app.models.announcement import Announcement
 from app.models.challenge import Challenge
+from app.models.achievement import AchievementDefinition
 from app.models.coding_session import CodingSession
 from app.models.competition import CompetitionSettings
 from app.models.daily_login import DailyLogin
@@ -30,6 +31,7 @@ from app.models.streak_milestone import StreakMilestoneAward
 from app.models.student import Student
 from app.models.submission import Submission
 from app.schemas.competition import (
+    AchievementDefinitionItem,
     AdminChallengeItem,
     CalendarDayChallengeSummary,
     CalendarDayEntry,
@@ -60,7 +62,8 @@ COMPETITION_RULES_SUMMARY = [
     "Students must read and accept the assessment instructions and stay in fullscreen throughout each session.",
     "Daily assessment window runs from 12:00:00 AM to 11:59:59 PM IST (closing at next day 12:00:00 AM IST).",
     "Code submissions are preserved per version and manually evaluated by event administrators.",
-    "An attempt is consumed only on explicit coding-arena exit without an Accepted verdict (maximum 5 unsuccessful exits per daily challenge).",
+    "An attempt is consumed only on explicit coding-arena exit without an Accepted verdict (maximum "
+    f"{MAX_EXITS_PER_CHALLENGE} unsuccessful exits per daily challenge).",
 ]
 
 
@@ -316,6 +319,23 @@ def get_student_dashboard_summary(
         EarnedAchievementItem(**badge)
         for badge in get_student_achievements_summary(db, student_id=student.id)
     ]
+    achievement_definitions = [
+        AchievementDefinitionItem(
+            id=d.id,
+            name=d.name,
+            description=d.description,
+            requirement=d.requirement,
+            icon_name=d.icon_name,
+            accent=d.accent,
+            points_hint=d.points_hint,
+            metric=d.metric,
+            target=d.target,
+            display_order=d.display_order,
+        )
+        for d in db.scalars(
+            select(AchievementDefinition).order_by(AchievementDefinition.display_order.asc())
+        ).all()
+    ]
 
     unlocked_milestones = set(
         db.scalars(
@@ -440,6 +460,7 @@ def get_student_dashboard_summary(
         completion_bonus_points=breakdown.completion_bonus_points,
         adjustment_points=breakdown.adjustment_points,
         earned_achievements=earned_achievements,
+        achievement_definitions=achievement_definitions,
         next_streak_milestone_days=next_ms_days,
         next_streak_milestone_bonus=next_ms_bonus,
         days_to_next_streak_milestone=days_to_next_ms,
@@ -668,7 +689,7 @@ def get_student_today_challenge(
     )
     if exits_used >= MAX_EXITS_PER_CHALLENGE:
         can_submit = False
-        sub_msg = "All 5 unsuccessful coding-arena exits have been used for this challenge."
+        sub_msg = f"All {MAX_EXITS_PER_CHALLENGE} unsuccessful coding-arena exits have been used for this challenge."
 
     return TodayChallengeData(
         available=True,

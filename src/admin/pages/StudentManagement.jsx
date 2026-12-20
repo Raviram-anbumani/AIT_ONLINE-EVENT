@@ -11,6 +11,7 @@ import {
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { StudentAvatar } from '../../components/common/StudentAvatar';
+import { DEPARTMENTS } from '../../constants/departments';
 import { formatISTTimeString } from '../../utils/dates';
 import { hasPermission, PERMISSIONS } from '../../utils/permissions';
 import { useAdminAuth } from '../auth/AdminAuthContext';
@@ -34,10 +35,12 @@ export default function StudentManagement() {
 
   const canManageStatus = hasPermission(adminUser, PERMISSIONS.MANAGE_STUDENT_STATUS, settings);
 
-  const departments = useMemo(
-    () => ['All', ...Array.from(new Set(students.map((s) => s.department))).sort()],
-    [students]
-  );
+  const departments = useMemo(() => {
+    const extra = students
+      .map((s) => s.department)
+      .filter((d) => d && !DEPARTMENTS.includes(d));
+    return ['All', ...DEPARTMENTS, ...Array.from(new Set(extra)).sort()];
+  }, [students]);
   const years = ['All', 'First Year', 'Second Year', 'Third Year', 'Final Year'];
 
   const filtered = useMemo(() => {
@@ -110,7 +113,7 @@ export default function StudentManagement() {
                 setDeptFilter(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-xs font-bold outline-none"
+              className="w-full max-w-full truncate rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-xs font-bold outline-none"
             >
               {departments.map((d) => (
                 <option key={d} value={d}>
@@ -127,7 +130,7 @@ export default function StudentManagement() {
                 setYearFilter(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-xs font-bold outline-none"
+              className="w-full max-w-full truncate rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-xs font-bold outline-none"
             >
               {years.map((y) => (
                 <option key={y} value={y}>
@@ -156,7 +159,7 @@ export default function StudentManagement() {
               aria-label="Sort students"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
-              className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-xs font-bold outline-none"
+              className="w-full max-w-full truncate rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-xs font-bold outline-none"
             >
               <option value="rank">Sort: Rank</option>
               <option value="points">Sort: Points</option>

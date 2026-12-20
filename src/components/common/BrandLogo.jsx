@@ -1,6 +1,6 @@
 import { Sparkles } from 'lucide-react';
 
-export function BrandLogo({ compact = false, showTagline = false, size = 'md' }) {
+export function BrandLogo({ compact = false, showTagline = false, tagline, size = 'md' }) {
   const iconBox =
     size === 'lg'
       ? 'h-12 w-12 rounded-2xl'
@@ -32,7 +32,7 @@ export function BrandLogo({ compact = false, showTagline = false, size = 'md' })
           </span>
           {showTagline && (
             <span className="text-[11px] font-medium text-[#777B98]">
-              30 Days. 30 Problems. Endless Progress.
+              {tagline || 'Daily Coding. Endless Progress.'}
             </span>
           )}
         </div>

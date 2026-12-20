@@ -16,16 +16,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { BrandLogo } from '../components/common/BrandLogo';
+import { DEFAULT_DEPARTMENT, DEPARTMENTS } from '../constants/departments';
 import { useAuth } from '../context/AuthContext';
-
-const DEPARTMENTS = [
-  'Information Technology',
-  'Computer Science',
-  'AI & Data Science',
-  'Electronics & Comm.',
-  'Electrical & Electronics',
-  'Mechanical Engineering',
-];
 
 const YEARS = ['First Year', 'Second Year', 'Third Year', 'Final Year'];
 
@@ -37,7 +29,7 @@ export default function Register() {
     name: '',
     regNo: '',
     email: '',
-    department: 'Information Technology',
+    department: DEFAULT_DEPARTMENT,
     year: 'Third Year',
     leetcodeUsername: '',
     password: '',

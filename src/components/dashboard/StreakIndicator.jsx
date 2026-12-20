@@ -1,12 +1,13 @@
 import { Flame } from 'lucide-react';
 import { useChallenges } from '../../context/ChallengeContext';
-import { SCORING_CONFIG } from '../../utils/scoring';
 
 export function StreakIndicator() {
-  const { stats } = useChallenges();
-  const nextMilestone = SCORING_CONFIG.streakMilestones.find(
-    (m) => m.days > stats.currentStreak
-  );
+  const { stats, scoringConfig } = useChallenges();
+  const milestones = scoringConfig?.streakMilestones || [];
+  const sortedMilestones = [...milestones].sort((a, b) => a.days - b.days);
+  const nextMilestone = sortedMilestones.find((m) => m.days > stats.currentStreak);
+  const maxMilestoneDays =
+    sortedMilestones.length > 0 ? sortedMilestones[sortedMilestones.length - 1].days : null;
 
   return (
     <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#FDE29B] bg-[#FFF5D9]/75 px-4 py-3 text-xs">
@@ -20,8 +21,12 @@ export function StreakIndicator() {
           </p>
           <p className="text-[11px] font-medium text-[#8A5D00]">
             {nextMilestone
-              ? `${nextMilestone.days - stats.currentStreak} more days to +${nextMilestone.bonus} milestone`
-              : 'Max 30-day streak milestone achieved!'}
+              ? `${nextMilestone.days - stats.currentStreak} more ${
+                  nextMilestone.days - stats.currentStreak === 1 ? 'day' : 'days'
+                } to +${nextMilestone.bonus} milestone`
+              : maxMilestoneDays
+              ? `Max ${maxMilestoneDays}-day streak milestone achieved!`
+              : 'All streak milestones achieved!'}
           </p>
         </div>
       </div>

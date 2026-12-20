@@ -86,14 +86,14 @@ export default function AdminLogin() {
                     Operations &amp; Schedule Control
                   </p>
                   <p className="text-[11px] font-medium text-[#777B98]">
-                    Schedule all 30 problems, review submissions, and monitor standings.
+                    Schedule daily problems, review submissions, and monitor standings.
                   </p>
                 </div>
               </div>
             </div>
 
             <p className="text-xs font-bold text-[#5741C8]">
-              30 Days. 30 Problems. Endless Progress.
+              Daily Coding. Endless Progress.
             </p>
           </div>
         </div>

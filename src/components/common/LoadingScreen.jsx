@@ -37,14 +37,14 @@ export function LoadingScreen() {
 
         <p className="inline-flex items-center gap-1.5 rounded-full bg-[#EEE9FF] px-3 py-1 text-xs font-semibold text-[#5741C8]">
           <Sparkles className="h-3.5 w-3.5" />
-          December 2026 Season
+          Decade Dash Season
         </p>
 
         <p className="mt-4 text-sm font-semibold text-[#252640]">
           Getting your challenges ready...
         </p>
         <p className="mt-1 text-xs text-[#777B98]">
-          30 Days. 30 Problems. Endless Progress.
+          Daily Coding. Endless Progress.
         </p>
 
         <div className="mt-5 h-2 w-full overflow-hidden rounded-full bg-[#F0F1FA]">

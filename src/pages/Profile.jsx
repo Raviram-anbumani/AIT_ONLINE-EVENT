@@ -15,16 +15,8 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { StudentAvatar } from '../components/common/StudentAvatar';
 import { useAuth } from '../context/AuthContext';
+import { DEFAULT_DEPARTMENT, DEPARTMENTS } from '../constants/departments';
 import { useChallenges } from '../context/ChallengeContext';
-
-const DEPARTMENTS = [
-  'Information Technology',
-  'Computer Science',
-  'AI & Data Science',
-  'Electronics & Comm.',
-  'Electrical & Electronics',
-  'Mechanical Engineering',
-];
 
 const YEARS = ['First Year', 'Second Year', 'Third Year', 'Final Year'];
 
@@ -35,7 +27,7 @@ export default function Profile() {
   const [form, setForm] = useState(() => ({
     name: user?.name || '',
     college: user?.college || 'SVCE',
-    department: user?.department || 'Information Technology',
+    department: user?.department || DEFAULT_DEPARTMENT,
     year: user?.year || 'Third Year',
     leetcodeUsername: user?.leetcodeUsername || '',
   }));
@@ -221,6 +213,9 @@ export default function Profile() {
                     {dept}
                   </option>
                 ))}
+                {form.department && !DEPARTMENTS.includes(form.department) && (
+                  <option value={form.department}>{form.department}</option>
+                )}
               </select>
             </div>
 

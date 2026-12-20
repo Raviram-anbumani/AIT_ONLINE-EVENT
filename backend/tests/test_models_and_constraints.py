@@ -452,8 +452,8 @@ def test_scoring_defaults_and_all_24_time_bonus_intervals(db_session) -> None:
     assert cfg.login_points == 2
     assert cfg.completion_bonus == 50
     assert len(cfg.streak_milestones_json) == 4
-    assert [m["days"] for m in cfg.streak_milestones_json] == [3, 7, 15, 30]
-    assert [m["bonus"] for m in cfg.streak_milestones_json] == [5, 15, 30, 100]
+    assert [m["days"] for m in cfg.streak_milestones_json] == [3, 5, 7, 11]
+    assert [m["bonus"] for m in cfg.streak_milestones_json] == [5, 15, 25, 100]
 
     tiers = validate_coding_time_bonus_tiers_config(cfg.coding_time_bonus_tiers_json)
     assert cfg.coding_time_bonus_enabled is True

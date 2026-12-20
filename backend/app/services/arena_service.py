@@ -337,7 +337,7 @@ def get_arena_challenge_overview(
     elif exits_used >= MAX_EXITS_PER_CHALLENGE:
         can_start_or_resume = False
         block_reason = (
-            "All 5 unsuccessful coding-arena exits have been used for this daily challenge."
+            f"All {MAX_EXITS_PER_CHALLENGE} unsuccessful coding-arena exits have been used for this daily challenge."
         )
     elif not is_today_open:
         can_start_or_resume = False
@@ -513,7 +513,7 @@ def accept_rules_and_get_session(
     if exits_used >= MAX_EXITS_PER_CHALLENGE:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="All 5 unsuccessful exits have been used for this challenge. Attempts exhausted.",
+            detail=f"All {MAX_EXITS_PER_CHALLENGE} unsuccessful exits have been used for this challenge. Attempts exhausted.",
         )
 
     # Carry forward student drafts from the most recent session so multi-language work persists across exits

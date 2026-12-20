@@ -83,8 +83,21 @@ class StudentCompetitionInfoData(BaseModel):
     is_time_simulated: bool = False
     supported_languages: list[str] = Field(default_factory=list)
     rules_version: str = "2026.1"
-    max_arena_exits: int = 5
+    max_arena_exits: int = 3
     competition_rules: list[str]
+
+
+class AchievementDefinitionItem(BaseModel):
+    id: str
+    name: str
+    description: str
+    requirement: str
+    icon_name: str
+    accent: str
+    points_hint: str
+    metric: str
+    target: int
+    display_order: int
 
 
 class EarnedAchievementItem(BaseModel):
@@ -129,6 +142,7 @@ class StudentDashboardData(BaseModel):
     completion_bonus_points: int = 0
     adjustment_points: int = 0
     earned_achievements: list[EarnedAchievementItem] = []
+    achievement_definitions: list[AchievementDefinitionItem] = []
     next_streak_milestone_days: int | None = None
     next_streak_milestone_bonus: int | None = None
     days_to_next_streak_milestone: int | None = None
@@ -196,7 +210,7 @@ class TodayChallengeData(BaseModel):
     submitted_versions_count: int = 0
     exits_used: int = 0
     exits_remaining: int = 5
-    max_exits: int = 5
+    max_exits: int = 3
     arena_status: str = "NOT_STARTED"
     accumulated_active_seconds: int = 0
     projected_time_bonus: int = 0

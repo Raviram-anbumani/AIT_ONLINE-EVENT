@@ -45,7 +45,7 @@ export function evaluateSubmissionEligibility({
     return {
       allowed: false,
       reasonCode: 'finale',
-      message: 'The 30-day challenge period has concluded.',
+      message: 'The challenge period has concluded.',
     };
   }
 

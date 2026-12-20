@@ -1,4 +1,4 @@
-export const MAX_ARENA_EXITS = 5;
+export const MAX_ARENA_EXITS = 3;
 export const RULES_VERSION = '2026.1';
 
 export const ARENA_CONSENT_STATEMENT =
@@ -65,7 +65,7 @@ export const CODING_ASSESSMENT_RULES = [
   'Before every submission, carefully review your code and language and confirm replacement of any prior submission for review.',
   'Submitted solutions are manually evaluated by event administrators.',
   'Submitting code, replacing a pending submission, or receiving a rejection never consumes an exit attempt.',
-  'An attempt is consumed only when the student confirms exiting the coding arena without an Accepted result (maximum 5 unsuccessful exits per daily challenge).',
+  'An attempt is consumed only when the student confirms exiting the coding arena without an Accepted result (maximum 3 unsuccessful exits per daily challenge).',
   'An Accepted admin verification completes and locks the challenge.',
   'The daily challenge must be completed within its applicable competition-day window.',
 ];

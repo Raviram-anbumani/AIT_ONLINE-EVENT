@@ -3,7 +3,7 @@
 from typing import Final
 
 RULES_VERSION: Final[str] = "2026.1"
-MAX_EXITS_PER_CHALLENGE: Final[int] = 5
+MAX_EXITS_PER_CHALLENGE: Final[int] = 3
 MAX_SOURCE_CODE_BYTES: Final[int] = 65536
 
 SUPPORTED_LANGUAGES_META: Final[list[dict[str, str]]] = [
@@ -95,7 +95,7 @@ CODING_ASSESSMENT_RULES: Final[list[str]] = [
     "Submitting code or replacing a pending submission does not consume an exit attempt.",
     "An unsuccessful code submission or admin rejection does not itself consume an exit attempt.",
     "An attempt is consumed only when the student confirms exiting the coding arena without an Accepted result.",
-    "Each student is permitted a maximum of five unsuccessful coding-arena exits per daily challenge.",
+    f"Each student is permitted a maximum of {MAX_EXITS_PER_CHALLENGE} unsuccessful coding-arena exits per daily challenge.",
     "An Accepted admin verification completes and locks the challenge.",
     "The daily challenge must be completed within its applicable competition-day window.",
 ]

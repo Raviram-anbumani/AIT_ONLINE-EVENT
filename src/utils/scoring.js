@@ -37,15 +37,15 @@ export const DEFAULT_SCORING_CONFIG = {
   },
   streakMilestones: [
     { days: 3, bonus: 5, label: '3-day streak milestone' },
-    { days: 7, bonus: 15, label: '7-day streak milestone' },
-    { days: 15, bonus: 30, label: '15-day streak milestone' },
-    { days: 30, bonus: 100, label: '30-day streak milestone' },
+    { days: 5, bonus: 15, label: '5-day streak milestone' },
+    { days: 7, bonus: 25, label: '7-day streak milestone' },
+    { days: 11, bonus: 100, label: '11-day streak milestone' },
   ],
   allProblemsBonus: {
     enabled: false,
-    requiredCount: 30,
+    requiredCount: 11,
     bonus: 50,
-    label: 'All 30 problems solved',
+    label: 'All 11 problems solved',
   },
 };
 

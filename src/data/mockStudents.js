@@ -6,7 +6,7 @@ export const DEMO_STUDENT = {
   regNo: '23BITXXX',
   email: 'raviram.23bit@svce.ac.in',
   college: 'SVCE',
-  department: 'Information Technology',
+  department: 'Information Technology. (B.Tech.)',
   year: 'Third Year',
   leetcodeUsername: 'raviram',
   avatarColor: '#7357E8',
@@ -22,7 +22,7 @@ const TOP_SEVEN_PEER_SPECS = [
   {
     name: 'Aarav Subramanian',
     regNo: '22BCS014',
-    dept: 'Computer Science',
+    dept: 'Computer Science and Engineering. (B.E.)',
     year: 'Final Year',
     easySolved: 2,
     mediumSolved: 5,
@@ -52,7 +52,7 @@ const TOP_SEVEN_PEER_SPECS = [
   {
     name: 'Karthik Narayanan',
     regNo: '22BCS089',
-    dept: 'Computer Science',
+    dept: 'Computer Science and Engineering. (B.E.)',
     year: 'Final Year',
     easySolved: 2,
     mediumSolved: 5,
@@ -67,7 +67,7 @@ const TOP_SEVEN_PEER_SPECS = [
   {
     name: 'Diya Balasubramanian',
     regNo: '23BAD019',
-    dept: 'AI & Data Science',
+    dept: 'Artificial Intelligence and Data Science. (B.Tech.)',
     year: 'Third Year',
     easySolved: 2,
     mediumSolved: 6,
@@ -97,7 +97,7 @@ const TOP_SEVEN_PEER_SPECS = [
   {
     name: 'Harini Venkataraman',
     regNo: '23BCS112',
-    dept: 'Computer Science',
+    dept: 'Computer Science and Engineering. (B.E.)',
     year: 'Third Year',
     easySolved: 2,
     mediumSolved: 4,
@@ -112,7 +112,7 @@ const TOP_SEVEN_PEER_SPECS = [
   {
     name: 'Siddharth Rajagopal',
     regNo: '23BEC055',
-    dept: 'Electronics & Comm.',
+    dept: 'Electronics and Communication Engineering. (B.E.)',
     year: 'Third Year',
     easySolved: 1,
     mediumSolved: 5,
@@ -146,11 +146,11 @@ const LAST_NAMES = [
 ];
 
 const DEPARTMENTS = [
-  { code: 'BCS', name: 'Computer Science' },
-  { code: 'BIT', name: 'Information Technology' },
-  { code: 'BAD', name: 'AI & Data Science' },
-  { code: 'BEC', name: 'Electronics & Comm.' },
-  { code: 'BEE', name: 'Electrical & Electronics' },
+  { code: 'BCS', name: 'Computer Science and Engineering. (B.E.)' },
+  { code: 'BIT', name: 'Information Technology. (B.Tech.)' },
+  { code: 'BAD', name: 'Artificial Intelligence and Data Science. (B.Tech.)' },
+  { code: 'BEC', name: 'Electronics and Communication Engineering. (B.E.)' },
+  { code: 'BEE', name: 'Electrical and Electronics Engineering. (B.E.)' },
 ];
 
 const YEARS = ['Second Year', 'Third Year', 'Final Year', 'First Year'];

@@ -14,7 +14,7 @@ export const DEMO_ADMIN_ACCOUNTS = [
     password: 'AdminMaster#2026',
     role: ADMIN_ROLES.SUPER_ADMIN,
     title: 'Lead Event Organizer',
-    department: 'Information Technology',
+    department: 'Information Technology. (B.Tech.)',
     avatarColor: '#5741C8',
   },
   {
@@ -24,7 +24,7 @@ export const DEMO_ADMIN_ACCOUNTS = [
     password: 'ClubLead#2026',
     role: ADMIN_ROLES.ADMIN,
     title: 'Review Coordinator',
-    department: 'Computer Science',
+    department: 'Computer Science and Engineering. (B.E.)',
     avatarColor: '#7357E8',
   },
 ];
