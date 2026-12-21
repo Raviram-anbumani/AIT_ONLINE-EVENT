@@ -143,11 +143,11 @@ export default function Rules() {
           </div>
         </div>
 
-        {/* Coding Active-Time Bonus Tiers */}
+        {/* Total Arena Time Bonus (Linear Decay) */}
         <div className="mt-5 rounded-2xl border border-white/80 bg-white/85 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-extrabold text-[#252640]">
-              Coding Active-Time Bonus Schedule (Inside Coding Arena Only)
+              Total Arena Time Bonus (Linear Decay)
             </p>
             <span
               className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
@@ -159,24 +159,63 @@ export default function Rules() {
               {scoringConfig.codingTimeBonusEnabled ? 'Enabled' : 'Disabled'}
             </span>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-            {activeTimeTiers.map((tier) => (
-              <div
-                key={tier.id || tier.label}
-                className="rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-center"
-              >
-                <p className="text-[11px] font-bold text-[#777B98]">{tier.label}</p>
-                <p className="mt-0.5 text-sm font-extrabold text-[#5741C8]">+{tier.bonus} pts</p>
-              </div>
-            ))}
+
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-center">
+              <p className="text-[11px] font-bold text-[#777B98]">Starting Bonus</p>
+              <p className="mt-0.5 text-sm font-extrabold text-[#5741C8]">30 pts</p>
+              <p className="text-[10px] text-[#777B98]">0:00 – 0:59</p>
+            </div>
+            <div className="rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-center">
+              <p className="text-[11px] font-bold text-[#777B98]">Decay Rate</p>
+              <p className="mt-0.5 text-sm font-extrabold text-[#A26E00]">-1 pt / min</p>
+              <p className="text-[10px] text-[#777B98]">per completed min</p>
+            </div>
+            <div className="rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2.5 text-center">
+              <p className="text-[11px] font-bold text-[#777B98]">Cutoff</p>
+              <p className="mt-0.5 text-sm font-extrabold text-[#C8433E]">0 pts</p>
+              <p className="text-[10px] text-[#777B98]">at 30:00+</p>
+            </div>
+            <div className="rounded-xl border border-[#D6CBFF] bg-[#EEE9FF]/70 px-3 py-2.5 text-center">
+              <p className="text-[11px] font-bold text-[#5741C8]">Formula</p>
+              <p className="mt-0.5 font-mono text-[11px] font-extrabold text-[#252640]">
+                max(0, 30 - ⌊t / 60⌋)
+              </p>
+              <p className="text-[10px] text-[#525573]">t = Total Arena sec</p>
+            </div>
           </div>
-          <ul className="mt-3 grid grid-cols-1 gap-1.5 md:grid-cols-2 text-[11px] text-[#525573]">
-            {CODING_TIME_BONUS_RULES.map((rule, idx) => (
-              <li key={idx} className="flex items-start gap-1.5">
-                <span className="font-extrabold text-[#7357E8]">•</span>
-                <span>{rule}</span>
-              </li>
-            ))}
+
+          <ul className="mt-3 grid grid-cols-1 gap-1.5 text-[11px] text-[#525573] md:grid-cols-2">
+            <li className="flex items-start gap-1.5">
+              <span className="font-extrabold text-[#7357E8]">•</span>
+              <span>
+                <strong>Active Coding Time:</strong> Counts only while inside the Coding Arena, fullscreen, focused, and not on the Exit Attempt / Violation modal.
+              </span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <span className="font-extrabold text-[#7357E8]">•</span>
+              <span>
+                <strong>Exit / Violation Time:</strong> Counts only while inside the Coding Arena on the Exit Attempt / Lock / Pause screen (fullscreen exit, tab switch, blur, pause).
+              </span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <span className="font-extrabold text-[#7357E8]">•</span>
+              <span>
+                <strong>Total Arena Time (Scoring Basis):</strong> Active Coding Time + Exit/Violation Time. Time bonus is calculated strictly from Total Arena Time.
+              </span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <span className="font-extrabold text-[#7357E8]">•</span>
+              <span>
+                <strong>Pause &amp; Resume:</strong> All 3 timers pause automatically when you submit code (awaiting review) or exit the arena, and resume seamlessly from where they stopped if you re-enter for another version—without resetting.
+              </span>
+            </li>
+            <li className="flex items-start gap-1.5 md:col-span-2">
+              <span className="font-extrabold text-[#7357E8]">•</span>
+              <span>
+                <strong>Exit Limit:</strong> Max {maxArenaExits} exits per challenge (submitting code via Confirm &amp; Submit does NOT consume an exit attempt).
+              </span>
+            </li>
           </ul>
         </div>
       </section>

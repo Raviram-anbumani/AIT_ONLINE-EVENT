@@ -113,7 +113,6 @@ export function SubmissionPanel({ problem }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <ArenaStatusBadge arenaStatus={arenaStatus} />
-            <StatusBadge status={problem.status} size="sm" />
           </div>
         </div>
 

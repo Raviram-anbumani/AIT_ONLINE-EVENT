@@ -92,6 +92,8 @@ class CodingSessionSummaryItem(BaseModel):
     away_duration_seconds: int
     total_elapsed_seconds: int
     accumulated_active_seconds_all_sessions: int = 0
+    accumulated_exit_modal_seconds_all_sessions: int = 0
+    accumulated_total_time_seconds_all_sessions: int = 0
     fullscreen_exit_count: int
     visibility_hidden_count: int
     blur_count: int
@@ -109,6 +111,8 @@ class ArenaChallengeOverviewData(BaseModel):
     exits_used: int
     exits_remaining: int
     accumulated_active_seconds: int = 0
+    accumulated_exit_modal_seconds: int = 0
+    accumulated_total_time_seconds: int = 0
     accumulated_elapsed_seconds: int = 0
     rules_version: str
     consent_statement: str

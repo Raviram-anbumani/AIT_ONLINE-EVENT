@@ -734,15 +734,18 @@ def test_active_time_bonus_pool_replace_and_no_student_leetcode_leak(
         assert sub_res.status_code == 201, sub_res.text
         sub_data = sub_res.json()["data"]
         assert sub_data["active_solving_seconds"] == 1020
+        assert sub_data["exit_modal_seconds"] == 7200
+        assert sub_data["total_time_seconds"] == 8220
         assert "leetcode" not in sub_res.text.lower()
 
-    # Delayed Admin review (2 days later): admin still gets leetcode_url + source_code, and accepts -> +8 bonus!
+    # Delayed Admin review (2 days later): admin still gets leetcode_url + source_code.
+    # Linear bonus uses cumulative total_time_seconds (1020 active + 7200 paused = 8220s -> 0 pts)
     with freeze_clock(datetime(2026, 12, 3, 18, 0, 0, tzinfo=IST)):
         q = client.get("/api/v1/admin/submissions", headers=_auth(adm_tok)).json()["data"]["items"]
         target = next(s for s in q if s["id"] == sub_data["id"])
         assert target["challenge_leetcode_url"] == "https://leetcode.com/problems/koko-eating-bananas/"
         assert target["expected_difficulty_points"] == 20
-        assert target["expected_time_bonus"] == 8
+        assert target["expected_time_bonus"] == 0
 
         acc = client.post(
             f"/api/v1/admin/submissions/{sub_data['id']}/accept",
@@ -751,7 +754,7 @@ def test_active_time_bonus_pool_replace_and_no_student_leetcode_leak(
         )
         assert acc.status_code == 200
         assert acc.json()["data"]["awarded_difficulty_points"] == 20
-        assert acc.json()["data"]["awarded_time_bonus"] == 8
+        assert acc.json()["data"]["awarded_time_bonus"] == 0
 
 
 def test_archived_challenge_submissions_and_clean_zero_schedule_sync(

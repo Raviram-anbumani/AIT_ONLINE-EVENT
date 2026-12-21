@@ -86,9 +86,6 @@ export default function TodaysQuest() {
               <DifficultyBadge difficulty={todayProblem.difficulty} />
               <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF5D9] px-3 py-1 text-xs font-extrabold text-[#A26E00]">
                 <Sparkles className="h-3.5 w-3.5" />+{todayProblem.points} problem pts
-                {scoringConfig?.codingTimeBonusEnabled
-                  ? ` • Up to +${projectedTimeBonus} active-time bonus (${activeTier?.label || 'Active Timer'})`
-                  : ''}
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-3 py-1 text-xs font-semibold text-[#525573]">
                 <Tag className="h-3.5 w-3.5 text-[#54A9F5]" />

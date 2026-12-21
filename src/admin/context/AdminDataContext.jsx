@@ -223,10 +223,14 @@ function mapSubmissionDto(dto) {
     sourceCode: dto.source_code || null,
     codingSessionId: dto.coding_session_id || null,
     activeSolvingSeconds: dto.active_solving_seconds ?? 0,
+    exitModalSeconds: dto.exit_modal_seconds ?? 0,
+    totalTimeSeconds:
+      dto.total_time_seconds ??
+      (dto.active_solving_seconds ?? 0) + (dto.exit_modal_seconds ?? 0),
     elapsedSecondsAtSubmit: dto.elapsed_seconds_at_submit ?? 0,
     exitCountAtSubmit: dto.exit_count_at_submit ?? 0,
     studentExitsUsed: dto.student_exits_used ?? 0,
-    studentExitsRemaining: dto.student_exits_remaining ?? 5,
+    studentExitsRemaining: dto.student_exits_remaining ?? 3,
     sessionStartedAt: dto.session_started_at || null,
     sessionEndedAt: dto.session_ended_at || null,
     proctoringEvents: Array.isArray(dto.proctoring_events) ? dto.proctoring_events : [],

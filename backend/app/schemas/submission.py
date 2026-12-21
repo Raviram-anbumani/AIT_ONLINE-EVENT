@@ -141,6 +141,8 @@ class StudentSubmissionItem(BaseModel):
     submitted_at_ist: datetime
     within_window: bool
     active_solving_seconds: int = 0
+    exit_modal_seconds: int = 0
+    total_time_seconds: int = 0
     elapsed_seconds_at_submit: int = 0
     exit_count_at_submit: int = 0
     reviewed_at: datetime | None = None
@@ -193,10 +195,12 @@ class AdminSubmissionItem(BaseModel):
     within_window: bool
     window_override_approved: bool
     active_solving_seconds: int = 0
+    exit_modal_seconds: int = 0
+    total_time_seconds: int = 0
     elapsed_seconds_at_submit: int = 0
     exit_count_at_submit: int = 0
     student_exits_used: int = 0
-    student_exits_remaining: int = 5
+    student_exits_remaining: int = 3
     session_started_at: datetime | None = None
     session_ended_at: datetime | None = None
     proctoring_events: list[dict] = Field(default_factory=list)

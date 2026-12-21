@@ -334,7 +334,7 @@ export default function ScoringConfiguration() {
             </div>
             <div>
               <label className="mb-1 block font-bold text-[#252640]">
-                Active Coding Time (minutes)
+                Total Arena Time (minutes)
               </label>
               <input
                 type="number"
@@ -345,7 +345,7 @@ export default function ScoringConfiguration() {
                 className="w-full rounded-xl border border-[#E9E9F2] bg-[#F6F7FC] px-3 py-2 font-bold outline-none"
               />
               <span className="mt-1 block text-[10px] text-[#777B98]">
-                {formatDurationClock(previewResult.activeSecs)} active coding timer
+                {formatDurationClock(previewResult.activeSecs)} total arena time
               </span>
             </div>
             <div>
@@ -376,7 +376,7 @@ export default function ScoringConfiguration() {
             <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#525573]">
               <span>Difficulty: +{previewResult.diffPts}</span>
               <span>Login: +{previewResult.loginPts}</span>
-              <span>Active-Time Bonus: +{previewResult.timePts}</span>
+              <span>Time Bonus: +{previewResult.timePts}</span>
               <span>Streak Milestone: +{previewResult.streakDelta}</span>
             </div>
             <div className="mt-3 flex items-center justify-between border-t border-[#D6CBFF] pt-3">
@@ -389,15 +389,15 @@ export default function ScoringConfiguration() {
         </section>
       </div>
 
-      {/* D. Configurable Coding Active-Time Bonus Schedule */}
+      {/* D. Total Arena Time Bonus Configuration (Linear Decay) */}
       <section className="card-surface rounded-3xl p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E9E9F2] pb-4">
           <div>
             <h2 className="text-base font-extrabold text-[#252640]">
-              Coding Active-Time Bonus Configuration
+              Total Arena Time Bonus Configuration
             </h2>
             <p className="text-xs text-[#777B98]">
-              Calculated strictly from accumulated active coding time inside the Coding Arena (excludes pauses, locked exits, and admin review wait time).
+              Calculated strictly from cumulative Total Arena Time (Active Coding Time + Exit/Violation Time). Excludes time outside the arena and admin review wait time.
             </p>
           </div>
           {canEdit && (
@@ -418,120 +418,39 @@ export default function ScoringConfiguration() {
               >
                 <RotateCcw className="h-3.5 w-3.5" /> Reset Defaults
               </button>
-              <button
-                type="button"
-                onClick={handleAddTier}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#EEE9FF] px-3 py-1.5 text-xs font-bold text-[#5741C8]"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add Tier
-              </button>
             </div>
           )}
         </div>
 
-        {!tierValidation.ok && (
-          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#FFC7C4] bg-[#FFEBE9] px-4 py-3 text-xs font-bold text-[#C8433E]">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{tierValidation.error}</span>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-4 text-xs">
+          <div className="rounded-2xl border border-[#E9E9F2] bg-[#F6F7FC] p-4">
+            <p className="font-bold text-[#777B98]">Starting Bonus Points</p>
+            <p className="mt-1 text-2xl font-extrabold text-[#5741C8]">30</p>
+            <p className="mt-0.5 text-[11px] text-[#777B98]">0:00 – 0:59</p>
           </div>
-        )}
-
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#E9E9F2] bg-[#F6F7FC] text-[11px] font-extrabold uppercase text-[#777B98]">
-                <th className="px-3 py-2.5">Tier Label</th>
-                <th className="px-3 py-2.5">Min Active Seconds</th>
-                <th className="px-3 py-2.5">Max Active Seconds (Blank = ∞)</th>
-                <th className="px-3 py-2.5">Human Range</th>
-                <th className="px-3 py-2.5">Bonus Points</th>
-                {canEdit && <th className="px-3 py-2.5 text-right">Remove</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E9E9F2]">
-              {tiers.map((tier) => {
-                const minMins = Math.round((Number(tier.min_seconds || 0) / 60) * 10) / 10;
-                const maxMins =
-                  tier.max_seconds === null || tier.max_seconds === undefined || tier.max_seconds === ''
-                    ? null
-                    : Math.round((Number(tier.max_seconds) / 60) * 10) / 10;
-                return (
-                  <tr key={tier.id}>
-                    <td className="px-3 py-2">
-                      <input
-                        type="text"
-                        disabled={!canEdit || !codingTimeBonusEnabled}
-                        value={tier.label || ''}
-                        onChange={(e) => handleUpdateTier(tier.id, 'label', e.target.value)}
-                        className="w-full rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-semibold outline-none disabled:opacity-60"
-                      />
-                    </td>
-                    <td className="px-3 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        disabled={!canEdit || !codingTimeBonusEnabled}
-                        value={tier.min_seconds ?? 0}
-                        onChange={(e) =>
-                          handleUpdateTier(tier.id, 'min_seconds', Number(e.target.value))
-                        }
-                        className="w-28 rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-mono font-bold outline-none disabled:opacity-60"
-                      />
-                    </td>
-                    <td className="px-3 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        disabled={!canEdit || !codingTimeBonusEnabled}
-                        value={tier.max_seconds ?? ''}
-                        placeholder="Open-ended"
-                        onChange={(e) =>
-                          handleUpdateTier(
-                            tier.id,
-                            'max_seconds',
-                            e.target.value === '' ? null : Number(e.target.value)
-                          )
-                        }
-                        className="w-28 rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-mono font-bold outline-none disabled:opacity-60"
-                      />
-                    </td>
-                    <td className="px-3 py-2 font-semibold text-[#525573] whitespace-nowrap">
-                      {minMins}m – {maxMins !== null ? `${maxMins}m` : '∞'}
-                    </td>
-                    <td className="px-3 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        disabled={!canEdit || !codingTimeBonusEnabled}
-                        value={tier.bonus ?? 0}
-                        onChange={(e) => handleUpdateTier(tier.id, 'bonus', Number(e.target.value))}
-                        className="w-24 rounded-lg border border-[#E9E9F2] bg-[#F6F7FC] px-2.5 py-1.5 font-extrabold text-[#5741C8] outline-none disabled:opacity-60"
-                      />
-                    </td>
-                    {canEdit && (
-                      <td className="px-3 py-2 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveTier(tier.id)}
-                          disabled={!codingTimeBonusEnabled || tiers.length <= 1}
-                          className="rounded-lg p-1.5 text-[#C8433E] hover:bg-[#FFEBE9] disabled:opacity-40"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="rounded-2xl border border-[#E9E9F2] bg-[#F6F7FC] p-4">
+            <p className="font-bold text-[#777B98]">Penalty per Minute</p>
+            <p className="mt-1 text-2xl font-extrabold text-[#A26E00]">-1 pt / min</p>
+            <p className="mt-0.5 text-[11px] text-[#777B98]">Per completed minute</p>
+          </div>
+          <div className="rounded-2xl border border-[#E9E9F2] bg-[#F6F7FC] p-4">
+            <p className="font-bold text-[#777B98]">Cutoff Time (Minutes)</p>
+            <p className="mt-1 text-2xl font-extrabold text-[#C8433E]">30 min</p>
+            <p className="mt-0.5 text-[11px] text-[#777B98]">0 pts at 30:00+</p>
+          </div>
+          <div className="rounded-2xl border border-[#D6CBFF] bg-[#EEE9FF]/60 p-4">
+            <p className="font-bold text-[#5741C8]">Linear Decay Formula</p>
+            <p className="mt-1.5 font-mono text-xs font-extrabold text-[#252640]">
+              max(0, 30 - ⌊t / 60⌋)
+            </p>
+            <p className="mt-1 text-[11px] text-[#525573]">t = Total Arena Seconds</p>
+          </div>
         </div>
 
         {canEdit && (
           <div className="mt-5 flex justify-end border-t border-[#E9E9F2] pt-4">
             <button
               type="button"
-              disabled={!tierValidation.ok}
               onClick={() => setConfirmOpen(true)}
               className="inline-flex items-center gap-2 rounded-xl btn-primary-gradient px-5 py-2.5 text-xs font-bold text-white shadow-sm disabled:opacity-45"
             >

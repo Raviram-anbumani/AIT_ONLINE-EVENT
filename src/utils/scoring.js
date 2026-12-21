@@ -205,23 +205,13 @@ export function getDifficultyPoints(difficulty, config = DEFAULT_SCORING_CONFIG)
  * Calculates Coding Active-Time Bonus from accumulated active seconds in the Coding Arena.
  */
 export function calculateCodingActiveTimeBonus(
-  activeSeconds,
+  totalArenaSeconds,
   config = DEFAULT_SCORING_CONFIG
 ) {
   const cfg = normalizeScoringConfig(config);
   if (!cfg.codingTimeBonusEnabled) return 0;
-  const safeSec = Math.max(0, Math.floor(Number(activeSeconds) || 0));
-  const tiers = cfg.codingTimeBonusTiers || DEFAULT_CODING_TIME_BONUS_TIERS;
-  for (const tier of tiers) {
-    const minS = Number(tier.min_seconds ?? 0);
-    const maxS = tier.max_seconds === null || tier.max_seconds === undefined ? null : Number(tier.max_seconds);
-    if (maxS === null) {
-      if (safeSec >= minS) return Math.max(0, Number(tier.bonus) || 0);
-    } else if (safeSec >= minS && safeSec <= maxS) {
-      return Math.max(0, Number(tier.bonus) || 0);
-    }
-  }
-  return 0;
+  const safeSec = Math.max(0, Math.floor(Number(totalArenaSeconds) || 0));
+  return Math.max(0, 30 - Math.floor(safeSec / 60));
 }
 
 export function getMatchingCodingTimeTier(activeSeconds, config = DEFAULT_SCORING_CONFIG) {

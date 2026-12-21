@@ -234,15 +234,15 @@ def test_time_bonus_hourly_slots_utc_conversion_and_next_day_verification(
     )
     assert legacy_acc["awarded_time_bonus"] == 0
 
-    # 2. Coding Arena submissions award strictly by active coding seconds across all 6 default tiers,
-    #    even when reviewed days later (wait time excluded).
+    # 2. Coding Arena submissions award strictly by linear formula on cumulative Total Arena Time:
+    #    bonus_points = max(0, 30 - (total_time_seconds // 60)), even when reviewed days later.
     tier_cases = [
-        (2, 600, 10),    # 10 min -> 0-15 min tier (+10)
-        (3, 1200, 8),    # 20 min -> >15-30 min tier (+8)
-        (4, 2400, 6),    # 40 min -> >30-45 min tier (+6)
-        (5, 3300, 4),    # 55 min -> >45-60 min tier (+4)
-        (6, 4500, 2),    # 75 min -> >60-90 min tier (+2)
-        (7, 6000, 0),    # 100 min -> >90 min tier (0)
+        (2, 600, 20),    # 10 min -> 30 - 10 = 20
+        (3, 1200, 10),   # 20 min -> 30 - 20 = 10
+        (4, 2400, 0),    # 40 min -> max(0, 30 - 40) = 0
+        (5, 3300, 0),    # 55 min -> 0
+        (6, 4500, 0),    # 75 min -> 0
+        (7, 6000, 0),    # 100 min -> 0
     ]
     for day, active_secs, expected_bonus in tier_cases:
         ch_id = f"dec-day-{day}"

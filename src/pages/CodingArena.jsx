@@ -224,7 +224,9 @@ export default function CodingArena() {
   const [restrictionViolation, setRestrictionViolation] = useState(null);
   const [resumingSession, setResumingSession] = useState(false);
   const [activeSeconds, setActiveSeconds] = useState(0);
+  const [exitModalSeconds, setExitModalSeconds] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const totalTimeSeconds = activeSeconds + exitModalSeconds;
 
   // Action Modals & Locks
   const [exitModalOpen, setExitModalOpen] = useState(false);
@@ -517,6 +519,22 @@ export default function CodingArena() {
     return exitIdempotencyKeyRef.current;
   }, []);
 
+  const syncTimersFromSession = useCallback((sess) => {
+    if (!sess) return;
+    const cumActive = Number(
+      sess.accumulated_active_seconds_all_sessions ?? sess.active_duration_seconds ?? 0
+    );
+    const cumExit = Number(
+      sess.accumulated_exit_modal_seconds_all_sessions ?? sess.away_duration_seconds ?? 0
+    );
+    const cumTotal = Number(
+      sess.accumulated_total_time_seconds_all_sessions ?? cumActive + cumExit
+    );
+    setActiveSeconds(cumActive);
+    setExitModalSeconds(cumExit);
+    setElapsedSeconds(cumTotal);
+  }, []);
+
   const openExitConfirmationModal = useCallback(() => {
     const s = sessionRef.current;
     if (!s || intentionalExitRef.current) return;
@@ -544,12 +562,11 @@ export default function CodingArena() {
       }).then((res) => {
         if (res.ok && res.session) {
           setActiveSession(res.session);
-          setActiveSeconds(Number(res.session.active_duration_seconds || 0));
-          setElapsedSeconds(Number(res.session.total_elapsed_seconds || 0));
+          syncTimersFromSession(res.session);
         }
       });
     }
-  }, [ensureExitIdempotencyKey, recordArenaEvent]);
+  }, [ensureExitIdempotencyKey, recordArenaEvent, syncTimersFromSession]);
 
   const triggerRestrictionViolation = useCallback(
     async (eventType, customMessage = '', metadata = null) => {
@@ -577,11 +594,10 @@ export default function CodingArena() {
       });
       if (res.ok && res.session) {
         setActiveSession(res.session);
-        setActiveSeconds(Number(res.session.active_duration_seconds || 0));
-        setElapsedSeconds(Number(res.session.total_elapsed_seconds || 0));
+        syncTimersFromSession(res.session);
       }
     },
-    [ensureExitIdempotencyKey, recordArenaEvent]
+    [ensureExitIdempotencyKey, recordArenaEvent, syncTimersFromSession]
   );
 
   const hydrateFromOverview = useCallback(
@@ -606,8 +622,7 @@ export default function CodingArena() {
       setDraftsByLang(nextDrafts);
 
       if (sess) {
-        setActiveSeconds(Number(sess.active_duration_seconds || 0));
-        setElapsedSeconds(Number(sess.total_elapsed_seconds || 0));
+        syncTimersFromSession(sess);
         setShowInstructions(!sess.rules_accepted);
 
         const fsNow = Boolean(document.fullscreenElement);
@@ -617,7 +632,11 @@ export default function CodingArena() {
         setIsTabVisible(visNow);
         setIsWindowFocused(focNow);
 
-        if (sess.rules_accepted && (!fsNow || !visNow || !focNow || sess.status === 'PAUSED')) {
+        const isCleanPostSubmitPause = sess.status === 'PAUSED' && Boolean(sess.ended_at);
+        if (
+          sess.rules_accepted &&
+          (!fsNow || !visNow || !focNow || (sess.status === 'PAUSED' && !isCleanPostSubmitPause))
+        ) {
           ensureExitIdempotencyKey();
           setExitActionError('');
           setRestrictionViolation(
@@ -629,21 +648,42 @@ export default function CodingArena() {
             )
           );
           setExitModalOpen(true);
+        } else if (
+          sess.rules_accepted &&
+          fsNow &&
+          visNow &&
+          focNow &&
+          (sess.status === 'READY' || isCleanPostSubmitPause)
+        ) {
+          // Immediately transition READY or cleanly-submitted PAUSED -> ACTIVE without counting outside wait time
+          enterArenaFullscreen(sess.id).then((fsRes) => {
+            if (fsRes.ok && fsRes.session) {
+              setActiveSession(fsRes.session);
+              syncTimersFromSession(fsRes.session);
+            }
+          });
+          setRestrictionViolation(null);
+          setExitModalOpen(false);
+          setExitActionError('');
         } else if (sess.rules_accepted && fsNow && visNow && focNow && sess.status === 'ACTIVE') {
           setRestrictionViolation(null);
           setExitModalOpen(false);
           setExitActionError('');
         }
       } else {
-        setActiveSeconds(Number(ov.accumulated_active_seconds || 0));
-        setElapsedSeconds(Number(ov.accumulated_elapsed_seconds || 0));
+        const cumActive = Number(ov.accumulated_active_seconds || 0);
+        const cumExit = Number(ov.accumulated_exit_modal_seconds || 0);
+        const cumTotal = Number(ov.accumulated_total_time_seconds ?? cumActive + cumExit);
+        setActiveSeconds(cumActive);
+        setExitModalSeconds(cumExit);
+        setElapsedSeconds(cumTotal);
         setShowInstructions(Boolean(ov.can_start_or_resume));
         setRestrictionViolation(null);
         setExitModalOpen(false);
         setExitActionError('');
       }
     },
-    [ensureExitIdempotencyKey]
+    [ensureExitIdempotencyKey, enterArenaFullscreen, syncTimersFromSession]
   );
 
   const loadOverview = useCallback(async () => {
@@ -697,15 +737,22 @@ export default function CodingArena() {
     }
 
     const tick = setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
-      if (
-        document.fullscreenElement &&
-        document.visibilityState === 'visible' &&
-        document.hasFocus() &&
-        !restrictionRef.current &&
-        !exitModalOpenRef.current
-      ) {
+      const s = sessionRef.current;
+      if (!s || !s.rules_accepted) return;
+      const isStrictlyActive = Boolean(
+        s.status === 'ACTIVE' &&
+          document.fullscreenElement &&
+          document.visibilityState === 'visible' &&
+          document.hasFocus() &&
+          !restrictionRef.current &&
+          !exitModalOpenRef.current
+      );
+      if (isStrictlyActive) {
         setActiveSeconds((prev) => prev + 1);
+        setElapsedSeconds((prev) => prev + 1);
+      } else if (s.status === 'PAUSED') {
+        setExitModalSeconds((prev) => prev + 1);
+        setElapsedSeconds((prev) => prev + 1);
       }
     }, 1000);
 
@@ -723,6 +770,11 @@ export default function CodingArena() {
         eventType: 'HEARTBEAT',
         isFullscreen: isStrictlyActive,
         isVisible: document.visibilityState === 'visible',
+      }).then((res) => {
+        if (res.ok && res.session) {
+          setActiveSession(res.session);
+          syncTimersFromSession(res.session);
+        }
       });
     }, 25000);
 
@@ -730,7 +782,7 @@ export default function CodingArena() {
       clearInterval(tick);
       clearInterval(heartbeat);
     };
-  }, [activeSession, recordArenaEvent]);
+  }, [activeSession, recordArenaEvent, syncTimersFromSession]);
 
   // Router-level blocker: intercepts React Router <Link>, navigate(), and Browser Back/Forward BEFORE route change
   const shouldBlockRouterNavigation = useCallback(
@@ -1133,8 +1185,7 @@ export default function CodingArena() {
       const fsRes = await enterArenaFullscreen(res.session.id);
       if (fsRes.ok && fsRes.session) {
         setActiveSession(fsRes.session);
-        setActiveSeconds(Number(fsRes.session.active_duration_seconds || 0));
-        setElapsedSeconds(Number(fsRes.session.total_elapsed_seconds || 0));
+        syncTimersFromSession(fsRes.session);
       }
       setRestrictionViolation(null);
       setExitModalOpen(false);
@@ -1205,8 +1256,7 @@ export default function CodingArena() {
       }
       if (res.session) {
         setActiveSession(res.session);
-        setActiveSeconds(Number(res.session.active_duration_seconds || 0));
-        setElapsedSeconds(Number(res.session.total_elapsed_seconds || 0));
+        syncTimersFromSession(res.session);
       }
     } else {
       setResumingSession(false);
@@ -1291,12 +1341,16 @@ export default function CodingArena() {
 
     if (res.ok) {
       submitIdempotencyKeyRef.current = null;
+      pendingExitActionRef.current = null;
+      intentionalExitRef.current = true;
       setSubmitConfirmOpen(false);
-      const refreshed = await fetchArenaOverview(overview.challenge.id);
-      if (refreshed.ok && refreshed.data) {
-        hydrateFromOverview(refreshed.data);
-      }
-      setRightTab('versions');
+      setExitModalOpen(false);
+      setRestrictionViolation(null);
+      setExitActionError('');
+      await tryExitFullscreen();
+      await refreshData();
+      toast.success('Solution submitted for review. Timers paused and no exit attempt used.');
+      navigate('/today', { replace: true });
     }
   };
 
@@ -1369,36 +1423,18 @@ export default function CodingArena() {
     navigate('/today', { replace: true });
   };
 
-  const handleSafeReturnAfterSubmit = async () => {
-    pendingExitActionRef.current = null;
-    intentionalExitRef.current = true;
-    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-    if (activeSession?.id) {
-      await flushDraft(selectedLang, draftsByLang[selectedLang] || '', true);
-      await recordArenaEvent(activeSession.id, {
-        eventType: 'TIMER_PAUSED',
-        isFullscreen: false,
-        isVisible: false,
-      });
-    }
-    await tryExitFullscreen();
-    await refreshData();
-    navigate('/today', { replace: true });
-  };
-
   const challenge = overview?.challenge;
   const submissions = overview?.submissions || [];
-  const hasPendingSubmission = submissions.some((s) => s.status === 'pending');
   const isAccepted = overview?.arena_status === 'COMPLETED_ACCEPTED';
   const supportedLangs = overview?.supported_languages || SUPPORTED_LANGUAGES;
   const projectedActiveBonus = useMemo(() => {
     if (!scoringConfig?.codingTimeBonusEnabled) return 0;
-    return calculateCodingActiveTimeBonus(activeSeconds, scoringConfig);
-  }, [activeSeconds, scoringConfig]);
+    return calculateCodingActiveTimeBonus(totalTimeSeconds, scoringConfig);
+  }, [totalTimeSeconds, scoringConfig]);
   const projectedActiveTier = useMemo(() => {
     if (!scoringConfig?.codingTimeBonusEnabled) return null;
-    return getMatchingCodingTimeTier(activeSeconds, scoringConfig);
-  }, [activeSeconds, scoringConfig]);
+    return getMatchingCodingTimeTier(totalTimeSeconds, scoringConfig);
+  }, [totalTimeSeconds, scoringConfig]);
   const activeLangMeta = useMemo(() => {
     return (
       supportedLangs.find((l) => l.id === selectedLang) || getLanguageMeta(selectedLang)
@@ -1547,22 +1583,27 @@ export default function CodingArena() {
             <span className="font-mono font-extrabold text-white">
               {formatDurationClock(activeSeconds)}
             </span>
+            <span className="text-[#5C6080]">•</span>
+            <span className="font-bold text-[#B8BCD4]">Exit/Pause:</span>
+            <span className="font-mono font-bold text-[#FFD166]">
+              {formatDurationClock(exitModalSeconds)}
+            </span>
+            <span className="text-[#5C6080]">|</span>
+            <span className="font-bold text-[#B8BCD4]">Total:</span>
+            <span className="font-mono font-extrabold text-white">
+              {formatDurationClock(totalTimeSeconds)}
+            </span>
             {scoringConfig?.codingTimeBonusEnabled && (
               <>
                 <span className="text-[#5C6080]">•</span>
                 <span
                   className="font-bold text-[#FDE68A]"
-                  title={projectedActiveTier?.label || 'Current coding active-time bonus'}
+                  title="Linear bonus: max(0, 30 - floor(total_time_seconds / 60))"
                 >
                   Bonus: +{projectedActiveBonus}
                 </span>
               </>
             )}
-            <span className="text-[#5C6080]">|</span>
-            <span className="font-bold text-[#B8BCD4]">Elapsed:</span>
-            <span className="font-mono font-bold text-[#D4D7EA]">
-              {formatDurationClock(elapsedSeconds)}
-            </span>
           </div>
 
           <div
@@ -1574,17 +1615,6 @@ export default function CodingArena() {
           >
             Exits: {overview.exits_used}/{overview.max_exits} ({overview.exits_remaining} left)
           </div>
-
-          {hasPendingSubmission && (
-            <button
-              type="button"
-              onClick={handleSafeReturnAfterSubmit}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E8E68] bg-[#1E8E68]/20 px-3 py-1.5 text-xs font-extrabold text-[#6EE7B7] transition hover:bg-[#1E8E68]/30"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>Return (Awaiting Review)</span>
-            </button>
-          )}
 
           {activeSession?.rules_accepted && (
             <button
@@ -2142,17 +2172,11 @@ export default function CodingArena() {
               </div>
               <div>
                 <h3 className="text-lg font-extrabold text-white">
-                  Submit Your Solution for Verification?
+                  Confirm Code Submission
                 </h3>
                 <div className="mt-2.5 space-y-2 text-xs leading-relaxed text-[#D4D7EA]">
                   <p>
-                    Your latest code will become the version reviewed by the competition administrator.
-                  </p>
-                  <p>
-                    If you have submitted code previously for this challenge, your new submission will replace the previous version in the active review queue. Earlier versions will remain stored in the system for record-keeping, but the administrator will review only your latest submission.
-                  </p>
-                  <p>
-                    Please make sure your code is complete and that you have selected the correct programming language before continuing.
+                    Only this submitted version will be considered for admin review. Once confirmed, you will exit the Coding Arena without using an exit attempt, and all timers will pause until your code is reviewed or you re-enter.
                   </p>
                   <p className="font-bold text-[#6EE7B7]">
                     Once your solution is accepted, this challenge will be completed and locked.
@@ -2184,7 +2208,7 @@ export default function CodingArena() {
                 }}
                 className="rounded-xl border border-[#343854] bg-[#25283D] px-4 py-2 text-xs font-bold text-white hover:bg-[#2F334D] disabled:opacity-50"
               >
-                Go Back and Review Code
+                Cancel
               </button>
               <button
                 type="button"
@@ -2194,9 +2218,7 @@ export default function CodingArena() {
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>
-                  {submittingCode
-                    ? 'Submitting Solution...'
-                    : 'Confirm and Submit for Verification'}
+                  {submittingCode ? 'Submitting...' : 'Confirm & Submit'}
                 </span>
               </button>
             </div>

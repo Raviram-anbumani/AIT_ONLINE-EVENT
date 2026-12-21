@@ -73,13 +73,34 @@ def _supported_language_infos(
     ]
 
 
+def _sum_session_timers(
+    db: Session,
+    *,
+    student_id: str,
+    challenge_id: str,
+) -> tuple[int, int, int]:
+    """Sum cumulative (active_seconds, exit_modal_seconds, total_time_seconds) across all sessions."""
+    rows = db.execute(
+        select(
+            CodingSession.active_duration_seconds,
+            CodingSession.away_duration_seconds,
+        ).where(
+            CodingSession.student_id == student_id,
+            CodingSession.challenge_id == challenge_id,
+        )
+    ).all()
+    active_total = sum(max(0, int(r[0] or 0)) for r in rows)
+    exit_modal_total = sum(max(0, int(r[1] or 0)) for r in rows)
+    return active_total, exit_modal_total, active_total + exit_modal_total
+
+
 def _accumulate_session_timers(
     session: CodingSession,
     *,
     now_utc: datetime,
     is_currently_active: bool,
 ) -> tuple[int, int, int]:
-    """Compute server-side active, away, and total elapsed seconds cleanly up to now_utc."""
+    """Compute server-side active, exit-modal (away), and total arena seconds cleanly up to now_utc."""
     now_ts = ensure_utc(now_utc)
     active_sec = int(session.active_duration_seconds or 0)
     away_sec = int(session.away_duration_seconds or 0)
@@ -90,21 +111,20 @@ def _accumulate_session_timers(
         active_sec += delta
         session.active_duration_seconds = active_sec
         session.last_active_resume_at = now_ts if is_currently_active else None
-    elif session.status == "PAUSED" and session.last_heartbeat_at is not None:
+    elif (
+        session.status == "PAUSED"
+        and session.ended_at is None
+        and session.last_heartbeat_at is not None
+    ):
         hb_ts = ensure_utc(session.last_heartbeat_at)
         delta = max(0, min(86400, int((now_ts - hb_ts).total_seconds())))
         away_sec += delta
         session.away_duration_seconds = away_sec
 
-    if session.started_at is not None:
-        start_ts = ensure_utc(session.started_at)
-        elapsed = max(active_sec + away_sec, int((now_ts - start_ts).total_seconds()))
-        elapsed = max(0, min(86400, elapsed))
-    else:
-        elapsed = active_sec + away_sec
-
+    elapsed = max(0, active_sec + away_sec)
     session.total_elapsed_seconds = elapsed
-    session.last_heartbeat_at = now_ts
+    if session.ended_at is None:
+        session.last_heartbeat_at = now_ts
     return active_sec, away_sec, elapsed
 
 
@@ -113,7 +133,14 @@ def _to_session_summary(
     *,
     tz_name: str,
     accumulated_active_all: int,
+    accumulated_exit_modal_all: int = 0,
+    accumulated_total_all: int | None = None,
 ) -> CodingSessionSummaryItem:
+    resolved_total_all = (
+        accumulated_total_all
+        if accumulated_total_all is not None
+        else accumulated_active_all + accumulated_exit_modal_all
+    )
     return CodingSessionSummaryItem(
         id=session.id,
         student_id=session.student_id,
@@ -130,8 +157,11 @@ def _to_session_summary(
         ended_at=ensure_utc(session.ended_at) if session.ended_at else None,
         active_duration_seconds=int(session.active_duration_seconds or 0),
         away_duration_seconds=int(session.away_duration_seconds or 0),
-        total_elapsed_seconds=int(session.total_elapsed_seconds or 0),
+        total_elapsed_seconds=int(session.active_duration_seconds or 0)
+        + int(session.away_duration_seconds or 0),
         accumulated_active_seconds_all_sessions=accumulated_active_all,
+        accumulated_exit_modal_seconds_all_sessions=accumulated_exit_modal_all,
+        accumulated_total_time_seconds_all_sessions=resolved_total_all,
         fullscreen_exit_count=int(session.fullscreen_exit_count or 0),
         visibility_hidden_count=int(session.visibility_hidden_count or 0),
         blur_count=int(session.blur_count or 0),
@@ -321,7 +351,9 @@ def get_arena_challenge_overview(
             ctx=ctx,
         )
     )
-    accumulated_elapsed = sum(int(s.total_elapsed_seconds or 0) for s in sessions)
+    accumulated_exit_modal = sum(max(0, int(s.away_duration_seconds or 0)) for s in sessions)
+    accumulated_total = accumulated_active + accumulated_exit_modal
+    accumulated_elapsed = accumulated_total
     open_session = next((s for s in sessions if s.status in OPEN_SESSION_STATUSES), None)
 
     is_today_open = (
@@ -382,6 +414,8 @@ def get_arena_challenge_overview(
         exits_used=exits_used,
         exits_remaining=exits_remaining,
         accumulated_active_seconds=accumulated_active,
+        accumulated_exit_modal_seconds=accumulated_exit_modal,
+        accumulated_total_time_seconds=accumulated_total,
         accumulated_elapsed_seconds=accumulated_elapsed,
         rules_version=RULES_VERSION,
         consent_statement=CONSENT_STATEMENT,
@@ -392,6 +426,8 @@ def get_arena_challenge_overview(
                 open_session,
                 tz_name=ctx.timezone_name,
                 accumulated_active_all=accumulated_active,
+                accumulated_exit_modal_all=accumulated_exit_modal,
+                accumulated_total_all=accumulated_total,
             )
             if open_session is not None
             else None
@@ -401,6 +437,8 @@ def get_arena_challenge_overview(
                 s,
                 tz_name=ctx.timezone_name,
                 accumulated_active_all=accumulated_active,
+                accumulated_exit_modal_all=accumulated_exit_modal,
+                accumulated_total_all=accumulated_total,
             )
             for s in sessions
         ],
@@ -506,8 +544,13 @@ def accept_rules_and_get_session(
         db.commit()
         db.refresh(open_session)
         accumulated = sum(int(s.active_duration_seconds or 0) for s in existing_sessions)
+        accumulated_exit = sum(int(s.away_duration_seconds or 0) for s in existing_sessions)
         return _to_session_summary(
-            open_session, tz_name=ctx.timezone_name, accumulated_active_all=accumulated
+            open_session,
+            tz_name=ctx.timezone_name,
+            accumulated_active_all=accumulated,
+            accumulated_exit_modal_all=accumulated_exit,
+            accumulated_total_all=accumulated + accumulated_exit,
         )
 
     if exits_used >= MAX_EXITS_PER_CHALLENGE:
@@ -570,8 +613,13 @@ def accept_rules_and_get_session(
 
     db.refresh(new_session)
     accumulated = sum(int(s.active_duration_seconds or 0) for s in existing_sessions)
+    accumulated_exit = sum(int(s.away_duration_seconds or 0) for s in existing_sessions)
     return _to_session_summary(
-        new_session, tz_name=ctx.timezone_name, accumulated_active_all=accumulated
+        new_session,
+        tz_name=ctx.timezone_name,
+        accumulated_active_all=accumulated,
+        accumulated_exit_modal_all=accumulated_exit,
+        accumulated_total_all=accumulated + accumulated_exit,
     )
 
 
@@ -631,6 +679,7 @@ def enter_fullscreen_arena(
         session, now_utc=authoritative_utc, is_currently_active=True
     )
     session.status = "ACTIVE"
+    session.ended_at = None
     session.last_active_resume_at = authoritative_utc
     session.last_heartbeat_at = authoritative_utc
 
@@ -660,17 +709,15 @@ def enter_fullscreen_arena(
     db.commit()
     db.refresh(session)
 
-    all_active = sum(
-        int(x or 0)
-        for x in db.scalars(
-            select(CodingSession.active_duration_seconds).where(
-                CodingSession.student_id == student.id,
-                CodingSession.challenge_id == session.challenge_id,
-            )
-        ).all()
+    all_active, all_exit, all_total = _sum_session_timers(
+        db, student_id=student.id, challenge_id=session.challenge_id
     )
     return _to_session_summary(
-        session, tz_name=ctx.timezone_name, accumulated_active_all=all_active
+        session,
+        tz_name=ctx.timezone_name,
+        accumulated_active_all=all_active,
+        accumulated_exit_modal_all=all_exit,
+        accumulated_total_all=all_total,
     )
 
 
@@ -722,17 +769,15 @@ def save_session_draft(
     db.commit()
     db.refresh(session)
 
-    all_active = sum(
-        int(x or 0)
-        for x in db.scalars(
-            select(CodingSession.active_duration_seconds).where(
-                CodingSession.student_id == student.id,
-                CodingSession.challenge_id == session.challenge_id,
-            )
-        ).all()
+    all_active, all_exit, all_total = _sum_session_timers(
+        db, student_id=student.id, challenge_id=session.challenge_id
     )
     return _to_session_summary(
-        session, tz_name=ctx.timezone_name, accumulated_active_all=all_active
+        session,
+        tz_name=ctx.timezone_name,
+        accumulated_active_all=all_active,
+        accumulated_exit_modal_all=all_exit,
+        accumulated_total_all=all_total,
     )
 
 
@@ -837,17 +882,15 @@ def record_arena_event(
 
     db.commit()
     db.refresh(session)
-    all_active = sum(
-        int(x or 0)
-        for x in db.scalars(
-            select(CodingSession.active_duration_seconds).where(
-                CodingSession.student_id == student.id,
-                CodingSession.challenge_id == session.challenge_id,
-            )
-        ).all()
+    all_active, all_exit, all_total = _sum_session_timers(
+        db, student_id=student.id, challenge_id=session.challenge_id
     )
     return _to_session_summary(
-        session, tz_name=ctx.timezone_name, accumulated_active_all=all_active
+        session,
+        tz_name=ctx.timezone_name,
+        accumulated_active_all=all_active,
+        accumulated_exit_modal_all=all_exit,
+        accumulated_total_all=all_total,
     )
 
 
@@ -922,6 +965,7 @@ def exit_arena_session(
             exit_slot=session.session_number,
             ended_at=authoritative_utc,
             last_active_resume_at=None,
+            last_heartbeat_at=None,
             active_duration_seconds=session.active_duration_seconds,
             away_duration_seconds=session.away_duration_seconds,
             total_elapsed_seconds=session.total_elapsed_seconds,
@@ -1091,12 +1135,16 @@ def submit_arena_solution(
             detail=f"Language '{payload.language}' is not enabled for this challenge.",
         )
 
-    # Flush timer snapshot & persist submitted code to draft map first so concurrent writers serialize cleanly
+    # Flush timer snapshot & pause/close session cleanly so no timers tick while awaiting admin review
     _accumulate_session_timers(
         session,
         now_utc=authoritative_utc,
-        is_currently_active=(session.status == "ACTIVE"),
+        is_currently_active=False,
     )
+    session.status = "PAUSED"
+    session.ended_at = authoritative_utc
+    session.last_active_resume_at = None
+    session.last_heartbeat_at = None
     updated_drafts = dict(session.drafts_json or {})
     updated_drafts[payload.language] = payload.source_code
     session.drafts_json = updated_drafts
@@ -1131,7 +1179,9 @@ def submit_arena_solution(
         ).all()
     )
     exits_used = sum(1 for s in all_sessions if s.status == "EXITED_UNSUCCESSFUL")
-    total_active_seconds = sum(int(s.active_duration_seconds or 0) for s in all_sessions)
+    total_active_seconds = sum(max(0, int(s.active_duration_seconds or 0)) for s in all_sessions)
+    total_exit_modal_seconds = sum(max(0, int(s.away_duration_seconds or 0)) for s in all_sessions)
+    total_arena_seconds = total_active_seconds + total_exit_modal_seconds
     next_version = max((s.attempt_number for s in existing_attempts), default=0) + 1
 
     submission = Submission(
@@ -1155,6 +1205,8 @@ def submit_arena_solution(
         window_override_approved=False,
         attempt_number=next_version,
         active_solving_seconds=total_active_seconds,
+        exit_modal_seconds=total_exit_modal_seconds,
+        total_time_seconds=total_arena_seconds,
         elapsed_seconds_at_submit=int(session.total_elapsed_seconds or 0),
         exit_count_at_submit=exits_used,
         awarded_difficulty_points=0,

@@ -101,6 +101,12 @@ class Submission(Base):
     active_solving_seconds: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    exit_modal_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    total_time_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     elapsed_seconds_at_submit: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )

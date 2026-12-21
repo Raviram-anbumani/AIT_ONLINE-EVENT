@@ -82,6 +82,36 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def ensure_sqlite_submission_timer_columns() -> None:
+    """Safely and idempotently add cumulative timer columns on existing SQLite DBs."""
+    if not RESOLVED_DATABASE_URL.startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        table_exists = conn.execute(
+            text("SELECT name FROM sqlite_master WHERE type='table' AND name='submissions'")
+        ).fetchone()
+        if not table_exists:
+            return
+        existing_cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(submissions)")).fetchall()
+        }
+        if "exit_modal_seconds" not in existing_cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE submissions "
+                    "ADD COLUMN exit_modal_seconds INTEGER NOT NULL DEFAULT 0"
+                )
+            )
+        if "total_time_seconds" not in existing_cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE submissions "
+                    "ADD COLUMN total_time_seconds INTEGER NOT NULL DEFAULT 0"
+                )
+            )
+
+
 def check_db_connectivity() -> tuple[bool, str]:
     """Verify live database connectivity without exposing sensitive credentials."""
     try:

@@ -101,7 +101,13 @@ def _to_student_submission_item(
             scoring_config=scoring_config,
             within_window=bool(submission.within_window),
             active_coding_seconds=(
-                int(submission.active_solving_seconds or 0)
+                int(
+                    getattr(submission, "total_time_seconds", 0)
+                    or (
+                        int(submission.active_solving_seconds or 0)
+                        + int(getattr(submission, "exit_modal_seconds", 0) or 0)
+                    )
+                )
                 if submission.submission_mode == "coding_arena"
                 else None
             ),
@@ -132,6 +138,14 @@ def _to_student_submission_item(
         submitted_at_ist=to_competition_tz(submitted_utc, tz_name),
         within_window=submission.within_window,
         active_solving_seconds=int(submission.active_solving_seconds or 0),
+        exit_modal_seconds=int(getattr(submission, "exit_modal_seconds", 0) or 0),
+        total_time_seconds=int(
+            getattr(submission, "total_time_seconds", 0)
+            or (
+                int(submission.active_solving_seconds or 0)
+                + int(getattr(submission, "exit_modal_seconds", 0) or 0)
+            )
+        ),
         elapsed_seconds_at_submit=int(submission.elapsed_seconds_at_submit or 0),
         exit_count_at_submit=int(submission.exit_count_at_submit or 0),
         reviewed_at=reviewed_utc,
@@ -177,7 +191,13 @@ def _to_admin_submission_item(
             scoring_config=scoring_config,
             within_window=bool(submission.within_window),
             active_coding_seconds=(
-                int(submission.active_solving_seconds or 0)
+                int(
+                    getattr(submission, "total_time_seconds", 0)
+                    or (
+                        int(submission.active_solving_seconds or 0)
+                        + int(getattr(submission, "exit_modal_seconds", 0) or 0)
+                    )
+                )
                 if submission.submission_mode == "coding_arena"
                 else None
             ),
@@ -242,6 +262,14 @@ def _to_admin_submission_item(
         within_window=submission.within_window,
         window_override_approved=submission.window_override_approved,
         active_solving_seconds=int(submission.active_solving_seconds or 0),
+        exit_modal_seconds=int(getattr(submission, "exit_modal_seconds", 0) or 0),
+        total_time_seconds=int(
+            getattr(submission, "total_time_seconds", 0)
+            or (
+                int(submission.active_solving_seconds or 0)
+                + int(getattr(submission, "exit_modal_seconds", 0) or 0)
+            )
+        ),
         elapsed_seconds_at_submit=int(submission.elapsed_seconds_at_submit or 0),
         exit_count_at_submit=int(submission.exit_count_at_submit or 0),
         student_exits_used=resolved_exits_used,

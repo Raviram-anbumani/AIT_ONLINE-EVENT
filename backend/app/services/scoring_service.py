@@ -33,25 +33,40 @@ def resolve_difficulty_points(difficulty: str, cfg: ScoringConfig) -> int:
     return mapping.get(difficulty, 0)
 
 
+def get_student_challenge_timers(
+    db: Session,
+    *,
+    student_id: str,
+    challenge_id: str,
+) -> tuple[int, int, int]:
+    """
+    Authoritative cumulative (active_seconds, exit_modal_seconds, total_time_seconds)
+    accumulated across all permitted coding sessions for this student and challenge.
+    """
+    rows = db.execute(
+        select(
+            CodingSession.active_duration_seconds,
+            CodingSession.away_duration_seconds,
+        ).where(
+            CodingSession.student_id == student_id,
+            CodingSession.challenge_id == challenge_id,
+        )
+    ).all()
+    active_total = sum(max(0, int(r[0] or 0)) for r in rows)
+    exit_modal_total = sum(max(0, int(r[1] or 0)) for r in rows)
+    return active_total, exit_modal_total, active_total + exit_modal_total
+
+
 def get_student_challenge_active_seconds(
     db: Session,
     *,
     student_id: str,
     challenge_id: str,
 ) -> int:
-    """
-    Authoritative active solving duration in seconds accumulated across all permitted
-    coding sessions for this student and challenge.
-    """
-    durations = list(
-        db.scalars(
-            select(CodingSession.active_duration_seconds).where(
-                CodingSession.student_id == student_id,
-                CodingSession.challenge_id == challenge_id,
-            )
-        ).all()
+    active_total, _, _ = get_student_challenge_timers(
+        db, student_id=student_id, challenge_id=challenge_id
     )
-    return sum(max(0, int(val or 0)) for val in durations)
+    return active_total
 
 
 def calculate_coding_active_time_bonus(
@@ -61,27 +76,15 @@ def calculate_coding_active_time_bonus(
     within_window: bool = True,
 ) -> int:
     """
-    Calculate bonus points strictly from accumulated active coding time (in seconds)
-    against the disjoint configured tiers. Old hourly submission bonuses are removed.
+    Linear time bonus based on cumulative Total Arena Time (active + exit-modal seconds):
+        bonus_points = max(0, 30 - (total_time_seconds // 60))
+    Wall-clock time spent outside the arena / awaiting admin review is excluded.
     """
     if not within_window or not getattr(scoring_config, "coding_time_bonus_enabled", True):
         return 0
 
     safe_sec = max(0, int(active_seconds or 0))
-    tiers = (
-        scoring_config.coding_time_bonus_tiers_json
-        or DEFAULT_CODING_TIME_BONUS_TIERS
-    )
-    for tier in tiers:
-        min_s = int(tier.get("min_seconds", 0))
-        max_s = tier.get("max_seconds")
-        if max_s is None:
-            if safe_sec >= min_s:
-                return max(0, int(tier.get("bonus", 0)))
-        else:
-            if min_s <= safe_sec <= int(max_s):
-                return max(0, int(tier.get("bonus", 0)))
-    return 0
+    return max(0, 30 - (safe_sec // 60))
 
 
 def calculate_time_bonus_from_config(
@@ -127,20 +130,27 @@ def score_accepted_submission(
 
     diff_points = resolve_difficulty_points(challenge.difficulty, cfg)
 
-    active_seconds = get_student_challenge_active_seconds(
+    active_seconds, exit_modal_seconds, total_time_seconds = get_student_challenge_timers(
         db,
         student_id=submission.student_id,
         challenge_id=submission.challenge_id,
     )
-    if active_seconds == 0 and submission.active_solving_seconds:
-        active_seconds = max(0, int(submission.active_solving_seconds or 0))
+    if total_time_seconds == 0:
+        fallback_active = max(0, int(submission.active_solving_seconds or 0))
+        fallback_exit = max(0, int(getattr(submission, "exit_modal_seconds", 0) or 0))
+        fallback_total = max(
+            0,
+            int(getattr(submission, "total_time_seconds", 0) or 0)
+            or (fallback_active + fallback_exit),
+        )
+        total_time_seconds = fallback_total
 
     has_arena_time = (
-        submission.submission_mode == "coding_arena" or active_seconds > 0
+        submission.submission_mode == "coding_arena" or total_time_seconds > 0
     )
     time_bonus_points = (
         calculate_coding_active_time_bonus(
-            active_seconds,
+            total_time_seconds,
             scoring_config=cfg,
             within_window=submission.within_window,
         )
@@ -165,15 +175,15 @@ def score_accepted_submission(
         )
 
     if time_bonus_points > 0:
-        mins = active_seconds // 60
-        secs = active_seconds % 60
+        mins = total_time_seconds // 60
+        secs = total_time_seconds % 60
         create_point_transaction_idempotent(
             db,
             student_id=submission.student_id,
             transaction_type="time_bonus",
             points=time_bonus_points,
             description=(
-                f"Day {submission.competition_day} coding active-time bonus ({mins}m {secs:02d}s)"
+                f"Day {submission.competition_day} arena time bonus ({mins}m {secs:02d}s total)"
             ),
             idempotency_key=f"submission:{submission.id}:time_bonus",
             scoring_config_version=cfg.version,

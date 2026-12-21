@@ -569,15 +569,25 @@ export default function SubmissionManagement() {
 
                 <div className="space-y-1.5 rounded-2xl bg-[#F6F7FC] p-4 text-xs">
                   <div className="flex justify-between gap-2">
-                    <span className="font-semibold text-[#777B98]">Active Solving Time</span>
+                    <span className="font-semibold text-[#777B98]">Active Coding Time</span>
                     <span className="font-mono font-bold text-[#252640]">
                       {formatDurationClock(selectedSub.activeSolvingSeconds)}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="font-semibold text-[#777B98]">Session Elapsed Time</span>
-                    <span className="font-mono font-bold text-[#252640]">
-                      {formatDurationClock(selectedSub.elapsedSecondsAtSubmit)}
+                    <span className="font-semibold text-[#777B98]">Exit / Violation Time</span>
+                    <span className="font-mono font-bold text-[#A26E00]">
+                      {formatDurationClock(selectedSub.exitModalSeconds)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="font-semibold text-[#777B98]">Total Arena Time</span>
+                    <span className="font-mono font-extrabold text-[#252640]">
+                      {formatDurationClock(
+                        selectedSub.totalTimeSeconds ??
+                          (selectedSub.activeSolvingSeconds || 0) +
+                            (selectedSub.exitModalSeconds || 0)
+                      )}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
@@ -587,8 +597,10 @@ export default function SubmissionManagement() {
                         selectedSub.studentExitsRemaining <= 1 ? 'text-[#C8433E]' : 'text-[#5741C8]'
                       }`}
                     >
-                      {selectedSub.studentExitsUsed}/5 used • {selectedSub.studentExitsRemaining}{' '}
-                      remaining
+                      {selectedSub.studentExitsUsed}/
+                      {(selectedSub.studentExitsUsed || 0) +
+                        (selectedSub.studentExitsRemaining ?? 0) || 3}{' '}
+                      used • {selectedSub.studentExitsRemaining} remaining
                     </span>
                   </div>
                 </div>
@@ -674,33 +686,73 @@ export default function SubmissionManagement() {
                   </p>
                   {loadingDetail ? (
                     <p className="mt-2 text-[#777B98]">Loading detailed proctoring events...</p>
-                  ) : selectedSub.proctoringEvents && selectedSub.proctoringEvents.length > 0 ? (
-                    <div className="mt-2.5 max-h-40 space-y-1.5 overflow-y-auto">
-                      {selectedSub.proctoringEvents.map((ev) => (
-                        <div
-                          key={ev.id}
-                          className="flex items-center justify-between rounded-xl bg-white px-3 py-1.5"
-                        >
-                          <span className="font-bold text-[#252640]">
-                            {formatProctoringEventLabel(ev.event_type)}
-                          </span>
-                          <span className="font-mono text-[11px] text-[#777B98]">
-                            {formatISTTimeString(ev.event_timestamp)} IST • active{' '}
-                            {formatDurationClock(ev.active_seconds_snapshot)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-1.5 text-[#777B98]">No violation/proctoring events recorded.</p>
-                  )}
+                  ) : (() => {
+                    const ALLOWED_TYPES = new Set([
+                      'ARENA_ENTERED',
+                      'SESSION_STARTED',
+                      'SESSION_ENDED',
+                      'EXIT_CONFIRMED',
+                      'FULLSCREEN_EXIT',
+                      'TAB_HIDDEN',
+                      'WINDOW_BLUR',
+                      'NAVIGATION_ATTEMPT',
+                      'TIMER_PAUSED',
+                      'TIMER_RESUMED',
+                    ]);
+                    const seenKeys = new Set();
+                    const filteredEvents = (selectedSub.proctoringEvents || []).filter((ev) => {
+                      if (!ALLOWED_TYPES.has(ev.event_type)) return false;
+                      const tsSec = ev.event_timestamp
+                        ? Math.floor(new Date(ev.event_timestamp).getTime() / 1000)
+                        : ev.id;
+                      const key = `${ev.event_type}:${tsSec}`;
+                      if (seenKeys.has(key)) return false;
+                      seenKeys.add(key);
+                      return true;
+                    });
+                    if (filteredEvents.length === 0) {
+                      return (
+                        <p className="mt-1.5 text-[#777B98]">
+                          No violation/proctoring events recorded.
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="mt-2.5 max-h-40 space-y-1.5 overflow-y-auto">
+                        {filteredEvents.map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="flex items-center justify-between rounded-xl bg-white px-3 py-1.5"
+                          >
+                            <span className="inline-flex items-center gap-1.5 font-bold text-[#252640]">
+                              {ev.session_number && (selectedSub.versionCount || 1) > 1 && (
+                                <span className="rounded bg-[#EEE9FF] px-1.5 py-0.5 text-[10px] font-extrabold text-[#5741C8]">
+                                  S{ev.session_number}
+                                </span>
+                              )}
+                              <span>{formatProctoringEventLabel(ev.event_type)}</span>
+                            </span>
+                            <span className="font-mono text-[11px] text-[#777B98]">
+                              {formatISTTimeString(ev.event_timestamp)} IST
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
               {/* Automated Scoring Breakdown Preview */}
               <div className="mt-4 rounded-2xl border border-[#D6CBFF] bg-[#EEE9FF]/50 p-4 text-xs">
                 <p className="flex items-center gap-1.5 font-extrabold text-[#5741C8]">
-                  <Sparkles className="h-4 w-4" /> Automated Scoring Preview (From Active Coding Timer: {formatDurationClock(selectedSub.activeSolvingSeconds)})
+                  <Sparkles className="h-4 w-4" /> Automated Scoring Preview (Total Arena Time:{' '}
+                  {formatDurationClock(
+                    selectedSub.totalTimeSeconds ??
+                      (selectedSub.activeSolvingSeconds || 0) +
+                        (selectedSub.exitModalSeconds || 0)
+                  )}{' '}
+                  → max(0, 30 - ⌊min⌋))
                 </p>
                 <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
                   <div className="rounded-xl bg-white p-2">

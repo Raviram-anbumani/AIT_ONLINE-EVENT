@@ -10,9 +10,11 @@ logger = logging.getLogger("decanddash")
 from app.api.v1.router import api_v1_router
 from app.core.config import get_settings
 from app.core.time_ist import get_authoritative_now_utc, to_ist
-from app.db.session import check_db_connectivity
+from app.db.session import check_db_connectivity, ensure_sqlite_submission_timer_columns
 
 settings = get_settings()
+
+ensure_sqlite_submission_timer_columns()
 
 if settings.is_production:
     if (
