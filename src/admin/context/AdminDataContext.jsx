@@ -857,6 +857,18 @@ export function AdminDataProvider({ children }) {
           return { ok: false, error: err?.message || 'Could not review submission.' };
         }
       },
+      undoAcceptSubmission: async (submissionId) => {
+        try {
+          const res = await apiRequest(`/admin/submissions/${submissionId}/undo-accept`, {
+            scope: 'admin',
+            method: 'POST',
+          });
+          await fetchAllAdminData();
+          return { ok: true, data: res?.data ? mapSubmissionDto(res.data) : null };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not undo acceptance.' };
+        }
+      },
       toggleStudentStatus: async (student, nextStatus, reason) => {
         try {
           const action = nextStatus === 'suspended' ? 'suspend' : 'reactivate';

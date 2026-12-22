@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 import math
 
 from fastapi import HTTPException, status
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -19,6 +19,7 @@ from app.models.audit_log import AuditLog
 from app.models.challenge import Challenge
 from app.models.coding_session import CodingSession, CodingSessionEvent
 from app.models.notification import Notification
+from app.models.point_transaction import PointTransaction
 from app.models.student import Student
 from app.models.student_activity import StudentActivity
 from app.models.submission import Submission
@@ -1064,6 +1065,140 @@ def accept_submission(
 
     db.expire_all()
     return get_admin_submission_detail(db, submission_id=submission_id)
+
+
+def undo_accept_submission(
+    db: Session,
+    *,
+    submission_id: str,
+    admin: Admin,
+    now_utc: datetime,
+) -> AdminSubmissionItem:
+    """
+    Atomically revert an accepted submission back to pending review:
+    - Clears accepted_day_lock, reviewed_at, reviewed_by_admin_id, and awarded points
+    - Deletes only the difficulty/time_bonus/manual_adjustment PointTransaction rows
+      for this submission so totals/breakdowns stay accurate and re-accepting works cleanly
+    - Unlocks COMPLETED_ACCEPTED CodingSession rows back to PAUSED (preserving ended_at
+      so timers stay frozen until student re-enters)
+    - Preserves all code snapshots, submission history, and telemetry logs
+    - Writes an AuditLog entry with action='undo_accept'
+    """
+    _ = load_competition_settings_or_404(db)
+    authoritative_utc = ensure_utc(now_utc)
+    submission = db.scalar(
+        select(Submission)
+        .options(joinedload(Submission.challenge), joinedload(Submission.student))
+        .where(Submission.id == submission_id)
+        .with_for_update()
+    )
+    if submission is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Submission not found.",
+        )
+    if submission.status != "accepted":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only accepted submissions can be undone.",
+        )
+
+    prev_diff = int(submission.awarded_difficulty_points or 0)
+    prev_time = int(submission.awarded_time_bonus or 0)
+    prev_total = prev_diff + prev_time
+
+    try:
+        cas = db.execute(
+            update(Submission)
+            .where(
+                Submission.id == submission.id,
+                Submission.status == "accepted",
+            )
+            .values(
+                status="pending",
+                accepted_day_lock=None,
+                reviewed_at=None,
+                reviewed_by_admin_id=None,
+                reviewer_note=None,
+                awarded_difficulty_points=0,
+                awarded_time_bonus=0,
+                scoring_config_version=None,
+                updated_at=authoritative_utc,
+            )
+        )
+        if cas.rowcount != 1:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Submission status changed concurrently. Please refresh.",
+            )
+
+        db.execute(
+            delete(PointTransaction).where(
+                PointTransaction.related_submission_id == submission.id,
+                PointTransaction.transaction_type.in_(
+                    ("challenge_difficulty", "time_bonus", "manual_adjustment")
+                ),
+            )
+        )
+
+        # Unlock any COMPLETED_ACCEPTED CodingSession rows back to cleanly paused (timers stay frozen)
+        locked_sessions = list(
+            db.scalars(
+                select(CodingSession).where(
+                    CodingSession.student_id == submission.student_id,
+                    CodingSession.challenge_id == submission.challenge_id,
+                    CodingSession.status == "COMPLETED_ACCEPTED",
+                )
+            ).all()
+        )
+        for sess in locked_sessions:
+            sess.status = "PAUSED"
+            sess.last_active_resume_at = None
+            sess.last_heartbeat_at = None
+            if sess.ended_at is None:
+                sess.ended_at = authoritative_utc
+
+        role_label = _role_display_label(admin.role)
+        db.add(
+            AuditLog(
+                admin_id=admin.id,
+                admin_name=admin.name,
+                admin_role=role_label,
+                action="undo_accept",
+                module="Submissions",
+                affected_record=submission.id,
+                description=(
+                    f"{admin.name} reverted acceptance on Day {submission.competition_day} submission "
+                    f"(attempt #{submission.attempt_number}) for {submission.student.reg_no} "
+                    f"(deducted {prev_total} pts: {prev_diff} problem, {prev_time} time bonus)."
+                ),
+                reason=f"previous_points={prev_total}",
+            )
+        )
+        db.add(
+            Notification(
+                student_id=submission.student_id,
+                type="info",
+                title=f"Day {submission.competition_day} submission moved back to Pending Review.",
+                message=(
+                    f"{submission.challenge.title} acceptance was reverted by an administrator. "
+                    f"{prev_total} points were deducted and the challenge is unlocked."
+                ),
+                link="/today",
+                is_read=False,
+                is_demo=False,
+                created_at=authoritative_utc,
+            )
+        )
+        db.commit()
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
+    return get_admin_submission_detail(db, submission_id=submission.id)
 
 
 def reject_submission(

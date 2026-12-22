@@ -970,3 +970,126 @@ def test_admin_scoring_preview_and_out_of_window_override_policy(
         assert ovr_res.json()["data"]["window_override_approved"] is True
         assert ovr_res.json()["data"]["awarded_difficulty_points"] == 20
         assert ovr_res.json()["data"]["awarded_time_bonus"] == 0
+
+
+def test_undo_accept_submission_reverts_points_and_unlocks_challenge(
+    client, db_session
+):
+    seed_core_reference_data(db_session)
+    super_admin = Admin(
+        id="adm-undo-super",
+        name="Undo Super",
+        email="undosuper@decanddash.in",
+        password_hash=hash_password("SuperPass123!"),
+        role="super_admin",
+        title="Lead",
+        department="IT",
+        is_active=True,
+    )
+    stu1 = Student(
+        id="stu-undo-1",
+        name="Undo Student",
+        reg_no="2024IT9001",
+        email="undo1@svce.ac.in",
+        college="SVCE",
+        department="Information Technology. (B.Tech.)",
+        year="Third Year",
+        leetcode_username="undo_coder_1",
+        password_hash=hash_password("ValidPass123!"),
+        account_status="active",
+        is_demo=False,
+    )
+    db_session.add_all([super_admin, stu1])
+    db_session.commit()
+
+    stu_tok = client.post(
+        "/api/v1/auth/student/login",
+        json={"email": "undo1@svce.ac.in", "password": "ValidPass123!"},
+    ).json()["data"]["tokens"]["access_token"]
+    admin_tok = client.post(
+        "/api/v1/auth/admin/login",
+        json={"email": "undosuper@decanddash.in", "password": "SuperPass123!"},
+    ).json()["data"]["tokens"]["access_token"]
+
+    t_sub = datetime(2026, 12, 1, 10, 0, 0, tzinfo=IST)
+    with freeze_clock(t_sub):
+        sub_res = client.post(
+            "/api/v1/student/submissions",
+            headers={"Authorization": f"Bearer {stu_tok}"},
+            json={
+                "challenge_id": "dec-day-1",
+                "leetcode_username": "undo_coder_1",
+                "submission_url": "https://leetcode.com/problems/group-anagrams/submissions/990001/",
+            },
+        )
+        assert sub_res.status_code == 201, sub_res.text
+        sub_id = sub_res.json()["data"]["id"]
+
+        # Undoing a pending submission must return 400
+        bad_undo = client.post(
+            f"/api/v1/admin/submissions/{sub_id}/undo-accept",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+        )
+        assert bad_undo.status_code == 400
+
+        # Accept -> awards points & locks accepted_day_lock
+        acc = client.post(
+            f"/api/v1/admin/submissions/{sub_id}/accept",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={},
+        )
+        assert acc.status_code == 200, acc.text
+        acc_data = acc.json()["data"]
+        assert acc_data["status"] == "accepted"
+        assert acc_data["awarded_difficulty_points"] > 0
+
+        tx_count_before = db_session.scalar(
+            select(func.count(PointTransaction.id)).where(
+                PointTransaction.related_submission_id == sub_id
+            )
+        )
+        assert tx_count_before >= 1
+
+        # Undo Accept -> status back to pending, points deducted, lock cleared, audit logged
+        undo = client.post(
+            f"/api/v1/admin/submissions/{sub_id}/undo-accept",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+        )
+        assert undo.status_code == 200, undo.text
+        undo_data = undo.json()["data"]
+        assert undo_data["status"] == "pending"
+        assert undo_data["awarded_difficulty_points"] == 0
+        assert undo_data["awarded_time_bonus"] == 0
+        assert undo_data["reviewed_at"] is None
+        assert undo_data["reviewed_by_admin_id"] is None
+
+        tx_count_after = db_session.scalar(
+            select(func.count(PointTransaction.id)).where(
+                PointTransaction.related_submission_id == sub_id
+            )
+        )
+        assert tx_count_after == 0
+
+        db_session.expire_all()
+        sub_row = db_session.get(Submission, sub_id)
+        assert sub_row is not None and sub_row.accepted_day_lock is None
+
+        audit = db_session.scalar(
+            select(AuditLog).where(
+                AuditLog.affected_record == sub_id,
+                AuditLog.action == "undo_accept",
+            )
+        )
+        assert audit is not None
+
+        # Re-accepting after undo cleanly re-awards the points
+        re_acc = client.post(
+            f"/api/v1/admin/submissions/{sub_id}/accept",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={},
+        )
+        assert re_acc.status_code == 200, re_acc.text
+        assert (
+            re_acc.json()["data"]["awarded_difficulty_points"]
+            == acc_data["awarded_difficulty_points"]
+        )

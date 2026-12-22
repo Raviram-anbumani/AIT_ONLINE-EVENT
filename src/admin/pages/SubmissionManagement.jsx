@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   History,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -66,6 +67,7 @@ export default function SubmissionManagement() {
     students,
     settings,
     reviewSubmission,
+    undoAcceptSubmission,
     fetchAdminSubmissionDetail,
     fetchAdminSubmissionHistory,
   } = useAdminData();
@@ -82,11 +84,18 @@ export default function SubmissionManagement() {
   const [historyItems, setHistoryItems] = useState([]);
   const [expandedHistoryId, setExpandedHistoryId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+  const [undoConfirmOpen, setUndoConfirmOpen] = useState(false);
+  const [undoSubmitting, setUndoSubmitting] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [overrideOutOfWindow, setOverrideOutOfWindow] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
   const [showAdminGuide, setShowAdminGuide] = useState(false);
 
+  const canReview = hasPermission(
+    adminUser,
+    PERMISSIONS.REVIEW_SUBMISSIONS,
+    settings
+  );
   const canOverrideOutOfWindow = hasPermission(
     adminUser,
     PERMISSIONS.OVERRIDE_PUBLISHED_PROBLEM,
@@ -200,7 +209,7 @@ export default function SubmissionManagement() {
     toast.success(`Accepted ${sub.studentName}'s submission! Points calculated automatically.`);
     setOverrideOutOfWindow(false);
     setOverrideReason('');
-    setSelectedSub(null);
+    setSelectedSub(null); setUndoConfirmOpen(false);;
   };
 
   const handleReject = async (sub) => {
@@ -216,7 +225,7 @@ export default function SubmissionManagement() {
       `Rejected ${sub.studentName}'s submission (0 points; does not consume a student exit attempt).`
     );
     setRejectReason('');
-    setSelectedSub(null);
+    setSelectedSub(null); setUndoConfirmOpen(false);;
   };
 
   const getTimeMarginLabel = (sub) => {
@@ -502,7 +511,7 @@ export default function SubmissionManagement() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-[#252640]/50 p-4 backdrop-blur-xs"
-            onClick={() => setSelectedSub(null)}
+            onClick={() => { setSelectedSub(null); setUndoConfirmOpen(false); }}
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.96, y: 12 }}
@@ -512,7 +521,7 @@ export default function SubmissionManagement() {
             >
               <button
                 type="button"
-                onClick={() => setSelectedSub(null)}
+                onClick={() => { setSelectedSub(null); setUndoConfirmOpen(false); }}
                 className="absolute top-5 right-5 rounded-xl p-1.5 text-[#777B98] hover:bg-[#F0F1FA]"
               >
                 <X className="h-5 w-5" />
@@ -530,7 +539,75 @@ export default function SubmissionManagement() {
                 <span className="rounded-full bg-[#F6F7FC] px-2.5 py-1 font-mono text-[11px] font-bold text-[#777B98]">
                   ID: {selectedSub.id}
                 </span>
+                {selectedSub.status === SUBMISSION_STATUS.ACCEPTED && canReview && (
+                  <button
+                    type="button"
+                    onClick={() => setUndoConfirmOpen(true)}
+                    className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-[#FDE29B] bg-[#FFF5D9] px-3 py-1 text-xs font-extrabold text-[#A26E00] transition hover:bg-[#FDE29B]/60"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Undo Accept</span>
+                  </button>
+                )}
               </div>
+
+              {undoConfirmOpen && selectedSub.status === SUBMISSION_STATUS.ACCEPTED && (
+                <div className="mt-4 rounded-2xl border border-[#FFC7C4] bg-[#FFEBE9] p-4 text-xs">
+                  <p className="font-extrabold text-[#9F332F]">
+                    Revert this submission back to Pending Review?
+                  </p>
+                  <p className="mt-1 text-[#9F332F]">
+                    The awarded points will be deducted from the student&apos;s score and the challenge will be unlocked.
+                  </p>
+                  <div className="mt-3 flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={undoSubmitting}
+                      onClick={() => setUndoConfirmOpen(false)}
+                      className="rounded-xl border border-[#E9E9F2] bg-white px-3.5 py-1.5 font-bold text-[#252640] hover:bg-[#F6F7FC] disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={undoSubmitting}
+                      onClick={async () => {
+                        if (undoSubmitting) return;
+                        setUndoSubmitting(true);
+                        const res = await undoAcceptSubmission(selectedSub.id);
+                        setUndoSubmitting(false);
+                        if (!res.ok) {
+                          toast.error(res.error || 'Could not undo acceptance.');
+                          return;
+                        }
+                        setUndoConfirmOpen(false);
+                        if (res.data) {
+                          setSelectedSub(res.data);
+                        } else {
+                          setSelectedSub((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  status: SUBMISSION_STATUS.PENDING,
+                                  awardedDifficultyPoints: 0,
+                                  awardedTimeBonus: 0,
+                                  pointsEarned: 0,
+                                  reviewedAt: null,
+                                  reviewedBy: null,
+                                }
+                              : null
+                          );
+                        }
+                        toast.success('Acceptance undone — submission moved back to Pending');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8433E] px-4 py-1.5 font-extrabold text-white transition hover:brightness-95 disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>{undoSubmitting ? 'Reverting...' : 'Confirm Undo'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <h3 className="mt-3 text-xl font-extrabold text-[#252640]">
                 Day {selectedSub.day}: {selectedSub.problemTitle}

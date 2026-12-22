@@ -21,6 +21,7 @@ from app.services.submission_service import (
     list_admin_submission_history,
     list_admin_submissions,
     reject_submission,
+    undo_accept_submission,
 )
 
 router = APIRouter(prefix="/admin/submissions", tags=["Admin Submission Review"])
@@ -107,6 +108,30 @@ def admin_accept_submission(
     return ApiResponse(
         success=True,
         message="Submission accepted successfully.",
+        data=data,
+    )
+
+
+@router.post(
+    "/{submission_id}/undo-accept", response_model=ApiResponse[AdminSubmissionItem]
+)
+def admin_undo_accept_submission(
+    submission_id: str,
+    current_admin: Annotated[
+        Admin, Depends(require_permission(Permission.REVIEW_SUBMISSIONS))
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    now_utc: Annotated[datetime, Depends(get_authoritative_now)],
+) -> ApiResponse[AdminSubmissionItem]:
+    data = undo_accept_submission(
+        db,
+        submission_id=submission_id,
+        admin=current_admin,
+        now_utc=now_utc,
+    )
+    return ApiResponse(
+        success=True,
+        message="Acceptance undone — submission moved back to Pending.",
         data=data,
     )
 
